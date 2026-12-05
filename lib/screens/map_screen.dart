@@ -5892,69 +5892,115 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: Colors.green.shade50.withValues(alpha: 0.5),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.green.shade200),
+                          color: const Color(0xFF0E1B2A),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFF1E3A5F)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'NHÓM DỮ LIỆU ĐÃ NHẬP (${allGroupNames.length})',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1B5E20)),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    const Text(
-                                      'Lớp #1 nằm trên cùng, các lớp sau nằm dưới',
-                                      style: TextStyle(fontSize: 10.5, fontStyle: FontStyle.italic, color: Colors.black54),
-                                    ),
-                                  ],
+                                Container(
+                                  padding: const EdgeInsets.all(7),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF16293E),
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(color: const Color(0xFF294B70)),
+                                  ),
+                                  child: const Icon(Icons.layers_outlined, color: Color(0xFF64B5F6), size: 18),
                                 ),
-                                if (allGroupNames.isNotEmpty)
-                                  Row(
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      TextButton(
-                                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
-                                        onPressed: () {
-                                          setState(() {
-                                            _hiddenGroups.clear();
-                                            _invalidatePlotCache();
-                                          });
-                                          _savePersistentData();
-                                          setSheetState(() {});
-                                          _showToast('Đã hiện tất cả các nhóm dữ liệu');
-                                        },
-                                        child: const Text('Hiện tất cả', style: TextStyle(fontSize: 11)),
+                                      const Text(
+                                        'NHÓM DỮ LIỆU ĐÃ NHẬP',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          letterSpacing: 0.5,
+                                          color: Color(0xFF81C7F5),
+                                        ),
                                       ),
-                                      const SizedBox(width: 6),
-                                      TextButton(
-                                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
-                                        onPressed: () {
-                                          setState(() {
-                                            _hiddenGroups.addAll(allGroupNames);
-                                            _invalidatePlotCache();
-                                          });
-                                          _savePersistentData();
-                                          setSheetState(() {});
-                                          _showToast('Đã ẩn tất cả các nhóm dữ liệu');
-                                        },
-                                        child: const Text('Ẩn tất cả', style: TextStyle(fontSize: 11, color: Colors.redAccent)),
+                                      const SizedBox(height: 2),
+                                      const Text(
+                                        'Lớp #1 nằm trên cùng, các lớp sau nằm dưới',
+                                        style: TextStyle(fontSize: 10.5, fontStyle: FontStyle.italic, color: Colors.white54),
                                       ),
                                     ],
                                   ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1A314A),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    '${allGroupNames.length}',
+                                    style: const TextStyle(color: Color(0xFF81C7F5), fontSize: 12, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
                               ],
                             ),
-                            const Divider(height: 12),
+                            if (allGroupNames.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () {
+                                      setState(() {
+                                        _hiddenGroups.clear();
+                                        _invalidatePlotCache();
+                                      });
+                                      _savePersistentData();
+                                      setSheetState(() {});
+                                      _showToast('Đã hiện tất cả các nhóm dữ liệu');
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF163329),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: const Color(0xFF2E7D32)),
+                                      ),
+                                      child: const Text('Hiện tất cả', style: TextStyle(fontSize: 11, color: Color(0xFF81C784), fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () {
+                                      setState(() {
+                                        _hiddenGroups.addAll(allGroupNames);
+                                        _invalidatePlotCache();
+                                      });
+                                      _savePersistentData();
+                                      setSheetState(() {});
+                                      _showToast('Đã ẩn tất cả các nhóm dữ liệu');
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF3E1820),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: const Color(0xFF7D2E3B)),
+                                      ),
+                                      child: const Text('Ẩn tất cả', style: TextStyle(fontSize: 11, color: Color(0xFFEF9A9A), fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 10),
                             if (allGroupNames.isEmpty)
                               const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 8),
-                                child: Text('Chưa có nhóm dữ liệu nào được nạp', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                                child: Text('Chưa có nhóm dữ liệu nào được nạp', style: TextStyle(fontSize: 12, color: Colors.white54)),
                               )
                             else
                               ...allGroupNames.asMap().entries.map((entry) {
@@ -5966,7 +6012,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                 final totalHa = plotsInGroup.fold<double>(0.0, (acc, p) => acc + p.dienTich);
                                 final sampleColor = plotsInGroup.isNotEmpty
                                     ? plotsInGroup.first.color
-                                    : (poisInGroup.isNotEmpty ? poisInGroup.first.color : const Color(0xFF2E7D32));
+                                    : (poisInGroup.isNotEmpty ? poisInGroup.first.color : const Color(0xFF4CAF50));
 
                                 final overlaysInGroup = _rasterOverlays.where((o) => o.groupName == gName).toList();
                                 String groupSub = '';
@@ -5981,246 +6027,302 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                 }
 
                                 return Container(
-                                  margin: const EdgeInsets.symmetric(vertical: 4),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: isHidden ? Colors.grey.shade100 : Colors.white,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: isHidden ? Colors.grey.shade300 : sampleColor.withValues(alpha: 0.5)),
-                                    boxShadow: isHidden ? [] : [
-                                      BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 4, offset: const Offset(0, 2)),
-                                    ],
+                                    color: isHidden ? const Color(0xFF111C28) : const Color(0xFF152436),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: isHidden ? Colors.white12 : sampleColor.withValues(alpha: 0.65),
+                                      width: 1.2,
+                                    ),
                                   ),
-                                  child: Row(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      // Cụm di chuyển thứ tự Lớp (Lên / Xuống)
-                                      Container(
-                                        margin: const EdgeInsets.only(right: 4),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            InkWell(
-                                              borderRadius: BorderRadius.circular(4),
-                                              onTap: index > 0
-                                                  ? () {
-                                                      final item = _datasetGroupOrder.removeAt(index);
-                                                      _datasetGroupOrder.insert(index - 1, item);
-                                                      _savePersistentData();
-                                                      setState(() {});
-                                                      setSheetState(() {});
-                                                      _showToast('Đã di chuyển "$gName" lên vị trí #$index');
-                                                    }
-                                                  : null,
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(2.0),
-                                                child: Icon(
-                                                  Icons.arrow_drop_up,
-                                                  size: 24,
-                                                  color: index > 0 ? const Color(0xFF2E7D32) : Colors.grey.shade300,
-                                                ),
+                                      Row(
+                                        children: [
+                                          // Badge thứ tự #1, #2...
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                            decoration: BoxDecoration(
+                                              color: index == 0 ? const Color(0xFF1E5E38) : const Color(0xFF1D334A),
+                                              borderRadius: BorderRadius.circular(11),
+                                              border: Border.all(
+                                                color: index == 0 ? const Color(0xFF4CAF50) : const Color(0xFF335577),
                                               ),
                                             ),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                              decoration: BoxDecoration(
-                                                color: index == 0
-                                                    ? const Color(0xFF2E7D32)
-                                                    : const Color(0xFF2E7D32).withValues(alpha: 0.12),
-                                                borderRadius: BorderRadius.circular(4),
-                                              ),
-                                              child: Text(
-                                                '#${index + 1}',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: index == 0 ? Colors.white : const Color(0xFF2E7D32),
-                                                ),
-                                              ),
-                                            ),
-                                            InkWell(
-                                              borderRadius: BorderRadius.circular(4),
-                                              onTap: index < allGroupNames.length - 1
-                                                  ? () {
-                                                      final item = _datasetGroupOrder.removeAt(index);
-                                                      _datasetGroupOrder.insert(index + 1, item);
-                                                      _savePersistentData();
-                                                      setState(() {});
-                                                      setSheetState(() {});
-                                                      _showToast('Đã di chuyển "$gName" xuống vị trí #${index + 2}');
-                                                    }
-                                                  : null,
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(2.0),
-                                                child: Icon(
-                                                  Icons.arrow_drop_down,
-                                                  size: 24,
-                                                  color: index < allGroupNames.length - 1 ? const Color(0xFF2E7D32) : Colors.grey.shade300,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-
-                                      // Nút Bật / Tắt nhóm (Eye icon)
-                                      IconButton(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                        icon: Icon(
-                                          isHidden ? Icons.visibility_off : Icons.visibility,
-                                          color: isHidden ? Colors.grey : const Color(0xFF2E7D32),
-                                          size: 22,
-                                        ),
-                                        tooltip: isHidden ? 'Bấm để hiện nhóm này' : 'Bấm để ẩn nhóm này (tránh đè nhau)',
-                                        onPressed: () {
-                                          setState(() {
-                                            if (isHidden) {
-                                              _hiddenGroups.remove(gName);
-                                            } else {
-                                              _hiddenGroups.add(gName);
-                                            }
-                                            _invalidatePlotCache();
-                                          });
-                                          _savePersistentData();
-                                          setSheetState(() {});
-                                          _showToast(isHidden ? 'Đã hiển thị nhóm "$gName"' : 'Đã ẩn nhóm "$gName" khỏi bản đồ');
-                                        },
-                                      ),
-                                      const SizedBox(width: 4),
-
-                                      // Thông tin nhóm
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              gName,
+                                            child: Text(
+                                              '#${index + 1}',
                                               style: TextStyle(
-                                                fontWeight: FontWeight.bold,
                                                 fontSize: 13,
-                                                color: isHidden ? Colors.grey.shade600 : Colors.black87,
-                                                decoration: isHidden ? TextDecoration.lineThrough : null,
+                                                fontWeight: FontWeight.bold,
+                                                color: index == 0 ? const Color(0xFFA5D6A7) : const Color(0xFF81C7F5),
                                               ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
                                             ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              groupSub,
-                                              style: TextStyle(fontSize: 11, color: isHidden ? Colors.grey : Colors.grey.shade600),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-
-                                      // Nút đổi màu nhóm
-                                      GestureDetector(
-                                        onTap: () {
-                                          _openColorPickerForDataset(gName, () {
-                                            setSheetState(() {});
-                                          });
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: sampleColor.withValues(alpha: 0.15),
-                                            borderRadius: BorderRadius.circular(8),
-                                            border: Border.all(color: sampleColor, width: 1.5),
                                           ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              CircleAvatar(backgroundColor: sampleColor, radius: 6),
-                                              const SizedBox(width: 4),
-                                              const Icon(Icons.palette, size: 14, color: Colors.grey),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-
-                                      // Nút zoom tới nhóm
-                                      IconButton(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                        icon: const Icon(Icons.center_focus_strong, size: 20, color: Color(0xFF1E88E5)),
-                                        tooltip: 'Đưa bản đồ tới nhóm này',
-                                        onPressed: () {
-                                          Navigator.pop(ctx);
-                                          final overlaysInGroup = _rasterOverlays.where((o) => o.groupName == gName).toList();
-                                          if (overlaysInGroup.isNotEmpty) {
-                                            if (isHidden) {
-                                              setState(() {
-                                                _hiddenGroups.remove(gName);
-                                                _invalidatePlotCache();
-                                              });
-                                              _savePersistentData();
-                                            }
-                                            _mapController.move(overlaysInGroup.first.center, 13.0);
-                                            _showToast('Đã di chuyển tới Bản đồ ảnh "$gName"');
-                                          } else if (plotsInGroup.isNotEmpty) {
-                                            if (isHidden) {
-                                              setState(() {
-                                                _hiddenGroups.remove(gName);
-                                                _invalidatePlotCache();
-                                              });
-                                              _savePersistentData();
-                                            }
-                                            _mapController.move(plotsInGroup.first.center, 15.0);
-                                            _showToast('Đã di chuyển tới nhóm "$gName"');
-                                          } else if (poisInGroup.isNotEmpty) {
-                                            if (isHidden) {
-                                              setState(() {
-                                                _hiddenGroups.remove(gName);
-                                                _invalidatePlotCache();
-                                              });
-                                              _savePersistentData();
-                                            }
-                                            _mapController.move(poisInGroup.first.position, 15.0);
-                                            _showToast('Đã di chuyển tới nhóm "$gName"');
-                                          }
-                                        },
-                                      ),
-
-                                      // Nút xóa nhóm
-                                      IconButton(
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                        icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
-                                        tooltip: 'Xóa nhóm dữ liệu này',
-                                        onPressed: () {
-                                          final itemCount = plotsInGroup.isNotEmpty
-                                              ? '${plotsInGroup.length} Lô'
-                                              : '${poisInGroup.length} Mốc';
-                                          showDialog(
-                                            context: context,
-                                            builder: (delCtx) => AlertDialog(
-                                              title: const Text('Xác nhận xóa nhóm dữ liệu', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                                              content: Text('Bạn có chắc chắn muốn xóa toàn bộ $itemCount thuộc nhóm "$gName"?'),
-                                              actions: [
-                                                TextButton(onPressed: () => Navigator.pop(delCtx), child: const Text('Hủy')),
-                                                ElevatedButton(
-                                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-                                                  onPressed: () {
-                                                    setState(() {
-                                                      _plots.removeWhere((p) => p.groupName == gName);
-                                                      _poiList.removeWhere((p) => p.groupName == gName);
-                                                      _rasterOverlays.removeWhere((o) => o.groupName == gName);
-                                                      _hiddenGroups.remove(gName);
-                                                      _datasetGroupOrder.remove(gName);
-                                                      _invalidatePlotCache();
-                                                    });
-                                                    _savePersistentData();
-                                                    Navigator.pop(delCtx);
-                                                    setSheetState(() {});
-                                                    _showToast('Đã xóa nhóm "$gName" khỏi ứng dụng');
-                                                  },
-                                                  child: const Text('Xóa'),
+                                          const SizedBox(width: 10),
+                                          // Tên & Thông tin nhóm rộng rãi
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  gName,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 14,
+                                                    color: isHidden ? Colors.white38 : Colors.white,
+                                                    decoration: isHidden ? TextDecoration.lineThrough : null,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  groupSub,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: isHidden ? Colors.white30 : const Color(0xFFB0C8E0),
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
                                                 ),
                                               ],
                                             ),
-                                          );
-                                        },
+                                          ),
+                                          const SizedBox(width: 6),
+                                          // Nút Zoom tới nhóm
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(10),
+                                            onTap: () {
+                                              Navigator.pop(ctx);
+                                              if (overlaysInGroup.isNotEmpty) {
+                                                if (isHidden) {
+                                                  setState(() {
+                                                    _hiddenGroups.remove(gName);
+                                                    _invalidatePlotCache();
+                                                  });
+                                                  _savePersistentData();
+                                                }
+                                                _mapController.move(overlaysInGroup.first.center, 13.5);
+                                                _showToast('Đã di chuyển tới Bản đồ ảnh "$gName"');
+                                              } else if (plotsInGroup.isNotEmpty) {
+                                                if (isHidden) {
+                                                  setState(() {
+                                                    _hiddenGroups.remove(gName);
+                                                    _invalidatePlotCache();
+                                                  });
+                                                  _savePersistentData();
+                                                }
+                                                _mapController.move(plotsInGroup.first.center, 15.0);
+                                                _showToast('Đã di chuyển tới nhóm "$gName"');
+                                              } else if (poisInGroup.isNotEmpty) {
+                                                if (isHidden) {
+                                                  setState(() {
+                                                    _hiddenGroups.remove(gName);
+                                                    _invalidatePlotCache();
+                                                  });
+                                                  _savePersistentData();
+                                                }
+                                                _mapController.move(poisInGroup.first.position, 15.0);
+                                                _showToast('Đã di chuyển tới nhóm "$gName"');
+                                              }
+                                            },
+                                            child: Container(
+                                              padding: const EdgeInsets.all(8),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF15324B),
+                                                borderRadius: BorderRadius.circular(10),
+                                                border: Border.all(color: const Color(0xFF2A5880)),
+                                              ),
+                                              child: const Icon(Icons.search, color: Color(0xFF64B5F6), size: 19),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          // Cụm mũi tên Lên / Xuống
+                                          Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              InkWell(
+                                                borderRadius: BorderRadius.circular(6),
+                                                onTap: index > 0
+                                                    ? () {
+                                                        final item = _datasetGroupOrder.removeAt(index);
+                                                        _datasetGroupOrder.insert(index - 1, item);
+                                                        _savePersistentData();
+                                                        setState(() {});
+                                                        setSheetState(() {});
+                                                        _showToast('Đã di chuyển "$gName" lên vị trí #$index');
+                                                      }
+                                                    : null,
+                                                child: Container(
+                                                  width: 28,
+                                                  height: 20,
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFF1B2E42),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                  ),
+                                                  child: Icon(
+                                                    Icons.keyboard_arrow_up,
+                                                    size: 16,
+                                                    color: index > 0 ? const Color(0xFF81C7F5) : Colors.white24,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 3),
+                                              InkWell(
+                                                borderRadius: BorderRadius.circular(6),
+                                                onTap: index < allGroupNames.length - 1
+                                                    ? () {
+                                                        final item = _datasetGroupOrder.removeAt(index);
+                                                        _datasetGroupOrder.insert(index + 1, item);
+                                                        _savePersistentData();
+                                                        setState(() {});
+                                                        setSheetState(() {});
+                                                        _showToast('Đã di chuyển "$gName" xuống vị trí #${index + 2}');
+                                                      }
+                                                    : null,
+                                                child: Container(
+                                                  width: 28,
+                                                  height: 20,
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFF1B2E42),
+                                                    borderRadius: BorderRadius.circular(6),
+                                                  ),
+                                                  child: Icon(
+                                                    Icons.keyboard_arrow_down,
+                                                    size: 16,
+                                                    color: index < allGroupNames.length - 1 ? const Color(0xFF81C7F5) : Colors.white24,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(width: 6),
+                                          // Nút xóa nhóm
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(10),
+                                            onTap: () {
+                                              final itemCount = plotsInGroup.isNotEmpty
+                                                  ? '${plotsInGroup.length} Lô'
+                                                  : (overlaysInGroup.isNotEmpty ? '${overlaysInGroup.length} lớp ảnh' : '${poisInGroup.length} Mốc');
+                                              showDialog(
+                                                context: context,
+                                                builder: (delCtx) => AlertDialog(
+                                                  title: const Text('Xác nhận xóa nhóm dữ liệu', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                                  content: Text('Bạn có chắc chắn muốn xóa toàn bộ $itemCount thuộc nhóm "$gName"?'),
+                                                  actions: [
+                                                    TextButton(onPressed: () => Navigator.pop(delCtx), child: const Text('Hủy')),
+                                                    ElevatedButton(
+                                                      style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+                                                      onPressed: () {
+                                                        setState(() {
+                                                          _plots.removeWhere((p) => p.groupName == gName);
+                                                          _poiList.removeWhere((p) => p.groupName == gName);
+                                                          _rasterOverlays.removeWhere((o) => o.groupName == gName);
+                                                          _hiddenGroups.remove(gName);
+                                                          _datasetGroupOrder.remove(gName);
+                                                          _invalidatePlotCache();
+                                                        });
+                                                        _savePersistentData();
+                                                        Navigator.pop(delCtx);
+                                                        setSheetState(() {});
+                                                        _showToast('Đã xóa nhóm "$gName" khỏi ứng dụng');
+                                                      },
+                                                      child: const Text('Xóa'),
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            },
+                                            child: Container(
+                                              padding: const EdgeInsets.all(8),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF3E1820),
+                                                borderRadius: BorderRadius.circular(10),
+                                                border: Border.all(color: const Color(0xFF7D2E3B)),
+                                              ),
+                                              child: const Icon(Icons.delete_outline, color: Color(0xFFEF9A9A), size: 19),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      // Thanh điều khiển nhanh đồng bộ phong cách thẻ 1
+                                      Row(
+                                        children: [
+                                          InkWell(
+                                            borderRadius: BorderRadius.circular(20),
+                                            onTap: () {
+                                              setState(() {
+                                                if (isHidden) {
+                                                  _hiddenGroups.remove(gName);
+                                                } else {
+                                                  _hiddenGroups.add(gName);
+                                                }
+                                                _invalidatePlotCache();
+                                              });
+                                              _savePersistentData();
+                                              setSheetState(() {});
+                                              _showToast(isHidden ? 'Đã hiển thị nhóm "$gName"' : 'Đã ẩn nhóm "$gName" khỏi bản đồ');
+                                            },
+                                            child: Container(
+                                              width: 36,
+                                              height: 36,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: const Color(0xFF15293E),
+                                                border: Border.all(color: isHidden ? Colors.white24 : const Color(0xFF2B4D70)),
+                                              ),
+                                              child: Icon(
+                                                isHidden ? Icons.visibility_off : Icons.visibility,
+                                                color: isHidden ? Colors.white38 : Colors.white,
+                                                size: 18,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            isHidden ? 'Đang ẩn' : 'Đang hiển thị',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: isHidden ? Colors.white38 : const Color(0xFF81C784),
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          if (plotsInGroup.isNotEmpty || poisInGroup.isNotEmpty)
+                                            InkWell(
+                                              borderRadius: BorderRadius.circular(18),
+                                              onTap: () {
+                                                _openColorPickerForDataset(gName, () {
+                                                  setSheetState(() {});
+                                                });
+                                              },
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                                decoration: BoxDecoration(
+                                                  color: sampleColor.withValues(alpha: 0.18),
+                                                  borderRadius: BorderRadius.circular(18),
+                                                  border: Border.all(color: sampleColor, width: 1.2),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    CircleAvatar(backgroundColor: sampleColor, radius: 6),
+                                                    const SizedBox(width: 6),
+                                                    const Icon(Icons.palette_outlined, size: 15, color: Colors.white70),
+                                                    const SizedBox(width: 4),
+                                                    const Text(
+                                                      'Đổi màu',
+                                                      style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ],
                                   ),
