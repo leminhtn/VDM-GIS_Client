@@ -394,6 +394,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _requestAndGetRealLocation();
       _checkRemoteBlockStatusPeriodically();
       AppUpdateService.checkForUpdate(context, silent: true);
+      // Nạp ngầm sẵn gạch tổng quan khu vực (z=2..7) để khi Offline thu nhỏ vẫn hiển thị đầy đủ
+      PersistentOfflineTileProvider.preloadOverviewTiles(
+        bounds: LatLngBounds(const LatLng(8.0, 102.0), const LatLng(23.5, 110.0)),
+        urlTemplate: _tileUrl,
+        baseLayerKey: _baseLayer.name,
+        minZoom: 2,
+        maxZoom: 7,
+      );
     });
 
     // Định kỳ kiểm tra trạng thái khóa từ xa từ Quản lý (mỗi 5 giây khi có mạng)
@@ -695,8 +703,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final urlTemplate = _tileUrl;
 
     int currentZ = camera.zoom.round();
-    int minZ = 8; // Tải từ mức zoom nhỏ toàn cảnh để khi zoom xa không bao giờ bị màu trắng
-    int maxZ = (currentZ + 1).clamp(14, 16);
+    int minZ = 3; // Tải từ mức thu nhỏ tối đa để khi zoom xa không bao giờ bị màu trắng
+    int maxZ = (currentZ + 2).clamp(15, 17);
     int totalTiles = PersistentOfflineTileProvider.countTilesForBounds(bounds, minZ, maxZ);
 
     showDialog(
@@ -836,13 +844,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                           bounds: bounds,
                           name: 'Khu vực làm việc mặc định',
                         );
-                        // Nạp thêm ngầm các mức zoom xa z=6..8 nếu cần
+                        // Nạp thêm ngầm các mức zoom xa nhất z=1..5
                         PersistentOfflineTileProvider.preloadOverviewTiles(
                           bounds: bounds,
                           urlTemplate: urlTemplate,
                           baseLayerKey: baseLayerName,
-                          minZoom: 6,
-                          maxZoom: 8,
+                          minZoom: 1,
+                          maxZoom: 5,
                         );
 
                         if (dialogCtx.mounted) {

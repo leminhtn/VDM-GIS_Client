@@ -20,6 +20,13 @@ class PersistentOfflineTileProvider extends TileProvider {
   /// Tái sử dụng HTTP Client với kết nối Keep-Alive (tránh mở lại SSL handshake)
   static final http.Client _sharedHttpClient = http.Client();
 
+  /// Ghi nhận thời điểm lỗi mạng gần nhất để không bị treo chờ timeout khi đang Offline
+  static DateTime? _lastNetworkFailAt;
+  static bool get _isProbablyOffline {
+    if (_lastNetworkFailAt == null) return false;
+    return DateTime.now().difference(_lastNetworkFailAt!).inSeconds < 8;
+  }
+
   PersistentOfflineTileProvider({
     required this.baseLayerKey,
     super.headers,
@@ -384,69 +391,248 @@ class PersistentTileImageProvider extends ImageProvider<PersistentTileKey> {
       }
     }
 
-    // 3. Phân phối luồng tải Google sang 4 cụm máy chủ mt0, mt1, mt2, mt3
-    final s = ((key.x + key.y).abs() % 4).toString();
-    String effectiveUrl = key.url
-        .replaceAll('{s}', s)
-        .replaceAll('mt1.google.com', 'mt$s.google.com');
+    // 3. Phân phối luồng tải Google sang 4 cụm máy chủ mt0, mt1, mt2, mt3 (bỏ qua ngay nếu vừa mất mạng)
+    if (!PersistentOfflineTileProvider._isProbablyOffline) {
+      final s = ((key.x + key.y).abs() % 4).toString();
+      String effectiveUrl = key.url
+          .replaceAll('{s}', s)
+          .replaceAll('mt1.google.com', 'mt$s.google.com');
 
-    try {
-      final uri = Uri.parse(effectiveUrl);
-      final reqHeaders = <String, String>{
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; DNKC_GIS)',
-        'Accept': 'image/webp,image/apng,image/*,*/*;q=0.8',
-        ...headers,
-      };
-
-      final response = await PersistentOfflineTileProvider._sharedHttpClient
-          .get(uri, headers: reqHeaders)
-          .timeout(const Duration(seconds: 4));
-
-      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
-        final bytes = response.bodyBytes;
-
-        // Lưu vào đĩa ngay lập tức
-        tileFile.parent.create(recursive: true).then((_) {
-          tileFile.writeAsBytes(bytes).catchError((_) => tileFile);
-        });
-
-        if (PersistentOfflineTileProvider._memCache.length > 800) {
-          PersistentOfflineTileProvider._memCache.clear();
-        }
-        PersistentOfflineTileProvider._memCache[memKey] = bytes;
-
-        final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-        return await decode(buffer);
-      }
-    } catch (_) {}
-
-    // 4. Nếu tải chính thất bại: Tự động Fallback sang Esri World Imagery vệ tinh
-    String? effectiveFallback = fallbackUrl;
-    if ((effectiveFallback == null || effectiveFallback.isEmpty) && key.baseLayerKey.contains('google')) {
-      effectiveFallback =
-          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${key.z}/${key.y}/${key.x}';
-    }
-
-    if (effectiveFallback != null && effectiveFallback.isNotEmpty) {
       try {
-        final fallbackUri = Uri.parse(effectiveFallback);
+        final uri = Uri.parse(effectiveUrl);
+        final reqHeaders = <String, String>{
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 10; DNKC_GIS)',
+          'Accept': 'image/webp,image/apng,image/*,*/*;q=0.8',
+          ...headers,
+        };
+
         final response = await PersistentOfflineTileProvider._sharedHttpClient
-            .get(fallbackUri, headers: headers)
+            .get(uri, headers: reqHeaders)
             .timeout(const Duration(seconds: 4));
 
         if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+          PersistentOfflineTileProvider._lastNetworkFailAt = null;
           final bytes = response.bodyBytes;
+
+          // Lưu vào đĩa ngay lập tức
           tileFile.parent.create(recursive: true).then((_) {
             tileFile.writeAsBytes(bytes).catchError((_) => tileFile);
           });
+
+          if (PersistentOfflineTileProvider._memCache.length > 800) {
+            PersistentOfflineTileProvider._memCache.clear();
+          }
+          PersistentOfflineTileProvider._memCache[memKey] = bytes;
+
           final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
           return await decode(buffer);
         }
-      } catch (_) {}
+      } catch (_) {
+        PersistentOfflineTileProvider._lastNetworkFailAt = DateTime.now();
+      }
     }
 
-    // 5. Nếu ngoại tuyến hoàn toàn và chưa có gạch này: Trả về ảnh trong suốt
+    // 4. Nếu tải chính thất bại (và không mất mạng hoàn toàn): Tự động Fallback sang Esri World Imagery vệ tinh
+    if (!PersistentOfflineTileProvider._isProbablyOffline) {
+      String? effectiveFallback = fallbackUrl;
+      if ((effectiveFallback == null || effectiveFallback.isEmpty) && key.baseLayerKey.contains('google')) {
+        effectiveFallback =
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${key.z}/${key.y}/${key.x}';
+      }
+
+      if (effectiveFallback != null && effectiveFallback.isNotEmpty) {
+        try {
+          final fallbackUri = Uri.parse(effectiveFallback);
+          final response = await PersistentOfflineTileProvider._sharedHttpClient
+              .get(fallbackUri, headers: headers)
+              .timeout(const Duration(seconds: 4));
+
+          if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+            PersistentOfflineTileProvider._lastNetworkFailAt = null;
+            final bytes = response.bodyBytes;
+            tileFile.parent.create(recursive: true).then((_) {
+              tileFile.writeAsBytes(bytes).catchError((_) => tileFile);
+            });
+            final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+            return await decode(buffer);
+          }
+        } catch (_) {
+          PersistentOfflineTileProvider._lastNetworkFailAt = DateTime.now();
+        }
+      }
+    }
+
+    // 5. OFFLINE PYRAMID FALLBACK: Tự động cắt từ gạch cha (khi phóng to) hoặc ghép từ gạch con (khi thu nhỏ)
+    // Đảm bảo dù Offline và Zoom to hay Zoom nhỏ tối đa vẫn hiển thị bản đồ, không bị trắng!
+    final fallbackBytes = await _tryOfflinePyramidFallback(cacheDir, key);
+    if (fallbackBytes != null && fallbackBytes.isNotEmpty) {
+      if (PersistentOfflineTileProvider._memCache.length > 800) {
+        PersistentOfflineTileProvider._memCache.clear();
+      }
+      PersistentOfflineTileProvider._memCache[memKey] = fallbackBytes;
+      final buffer = await ui.ImmutableBuffer.fromUint8List(fallbackBytes);
+      return await decode(buffer);
+    }
+
+    // 6. Nếu khu vực này chưa từng có bất kỳ gạch nào trong máy: Trả về ảnh trong suốt
     final buffer = await ui.ImmutableBuffer.fromUint8List(TileProvider.transparentImage);
     return await decode(buffer);
+  }
+
+  /// Tìm và tái tạo gạch bản đồ từ bộ nhớ đệm trên đĩa (cả chiều phóng to lẫn thu nhỏ)
+  Future<Uint8List?> _tryOfflinePyramidFallback(Directory cacheDir, PersistentTileKey key) async {
+    final layerCandidates = <String>[
+      key.baseLayerKey,
+      'googleHybrid',
+      'googleSatellite',
+      'esriSatellite',
+      'esriClarity',
+      'openStreetMap',
+      'openTopo',
+    ].toSet().toList();
+
+    // 1. Thử đọc đúng tọa độ (x, y, z) từ các lớp bản đồ khác nếu lớp hiện tại chưa có
+    for (final layer in layerCandidates) {
+      if (layer == key.baseLayerKey) continue;
+      final altBytes = await _readTileBytes(cacheDir, layer, key.z, key.x, key.y);
+      if (altBytes != null) return altBytes;
+    }
+
+    // 2. Phóng to (Overzoom): Tìm gạch cha ở mức zoom nhỏ hơn (pz = z-1 .. 0) và cắt đúng phần ô con
+    for (final layer in layerCandidates) {
+      final minPz = math.max(0, key.z - 12);
+      for (int pz = key.z - 1; pz >= minPz; pz--) {
+        final shift = key.z - pz;
+        final px = key.x >> shift;
+        final py = key.y >> shift;
+        final parentBytes = await _readTileBytes(cacheDir, layer, pz, px, py);
+        if (parentBytes != null) {
+          final cropped = await _cropTileFromParent(parentBytes, key.x, key.y, shift);
+          if (cropped != null) return cropped;
+        }
+      }
+    }
+
+    // 3. Thu nhỏ (Underzoom): Ghép từ gạch con ở mức zoom lớn hơn gần nhất (z+1, z+2)
+    for (final layer in layerCandidates) {
+      for (int dz = 1; dz <= 2; dz++) {
+        final cz = key.z + dz;
+        if (cz > 18) break;
+        final composed = await _composeTileFromChildren(cacheDir, layer, key.x, key.y, cz, dz);
+        if (composed != null) return composed;
+      }
+    }
+
+    return null;
+  }
+
+  Future<Uint8List?> _readTileBytes(Directory cacheDir, String layer, int z, int x, int y) async {
+    final memKey = '${layer}_${z}_${x}_$y';
+    final mem = PersistentOfflineTileProvider._memCache[memKey];
+    if (mem != null && mem.isNotEmpty) return mem;
+
+    final f = File('${cacheDir.path}/$layer/$z/${x}_$y.tile');
+    if (await f.exists()) {
+      try {
+        final bytes = await f.readAsBytes();
+        if (bytes.isNotEmpty) return bytes;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Cắt 1/2^shift x 1/2^shift của gạch cha và phóng lên 256x256 bằng GPU Skia Canvas
+  Future<Uint8List?> _cropTileFromParent(Uint8List parentBytes, int childX, int childY, int shift) async {
+    ui.Codec? codec;
+    ui.Image? parentImage;
+    ui.Image? outImage;
+    try {
+      codec = await ui.instantiateImageCodec(parentBytes);
+      final frame = await codec.getNextFrame();
+      parentImage = frame.image;
+
+      final scale = 1 << shift;
+      final subX = childX & (scale - 1);
+      final subY = childY & (scale - 1);
+
+      final srcTileW = parentImage.width / scale;
+      final srcTileH = parentImage.height / scale;
+      final srcRect = Rect.fromLTWH(subX * srcTileW, subY * srcTileH, srcTileW, srcTileH);
+      const dstRect = Rect.fromLTWH(0, 0, 256, 256);
+
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final paint = Paint()..filterQuality = FilterQuality.medium;
+      canvas.drawImageRect(parentImage, srcRect, dstRect, paint);
+
+      final picture = recorder.endRecording();
+      outImage = await picture.toImage(256, 256);
+      final byteData = await outImage.toByteData(format: ui.ImageByteFormat.png);
+      return byteData?.buffer.asUint8List();
+    } catch (_) {
+      return null;
+    } finally {
+      parentImage?.dispose();
+      outImage?.dispose();
+      codec?.dispose();
+    }
+  }
+
+  /// Ghép các gạch con có sẵn ở mức cz = z + dz vào thành 1 gạch 256x256
+  Future<Uint8List?> _composeTileFromChildren(
+    Directory cacheDir,
+    String layer,
+    int x,
+    int y,
+    int cz,
+    int dz,
+  ) async {
+    final scale = 1 << dz;
+    final startX = x * scale;
+    final startY = y * scale;
+
+    final List<({int dx, int dy, Uint8List bytes})> found = [];
+    for (int dx = 0; dx < scale; dx++) {
+      for (int dy = 0; dy < scale; dy++) {
+        final b = await _readTileBytes(cacheDir, layer, cz, startX + dx, startY + dy);
+        if (b != null) {
+          found.add((dx: dx, dy: dy, bytes: b));
+        }
+      }
+    }
+    if (found.isEmpty) return null;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    final cellSize = 256.0 / scale;
+    ui.Image? outImage;
+
+    try {
+      for (final item in found) {
+        ui.Codec? codec;
+        ui.Image? childImg;
+        try {
+          codec = await ui.instantiateImageCodec(item.bytes);
+          final frame = await codec.getNextFrame();
+          childImg = frame.image;
+          final src = Rect.fromLTWH(0, 0, childImg.width.toDouble(), childImg.height.toDouble());
+          final dst = Rect.fromLTWH(item.dx * cellSize, item.dy * cellSize, cellSize, cellSize);
+          canvas.drawImageRect(childImg, src, dst, paint);
+        } catch (_) {
+        } finally {
+          childImg?.dispose();
+          codec?.dispose();
+        }
+      }
+      final picture = recorder.endRecording();
+      outImage = await picture.toImage(256, 256);
+      final byteData = await outImage.toByteData(format: ui.ImageByteFormat.png);
+      return byteData?.buffer.asUint8List();
+    } catch (_) {
+      return null;
+    } finally {
+      outImage?.dispose();
+    }
   }
 }
