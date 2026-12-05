@@ -25,6 +25,7 @@ class ForestPoi {
   final DateTime? reminderTime; // Thời gian báo thức / nhắc nhở
   final bool reminderEnabled;   // Bật/tắt chế độ nhắc nhở
   final bool proximityAlert;    // Cảnh báo khi đi vào bán kính gần (<100m)
+  final List<String> imagePaths; // Danh sách đường dẫn ảnh chụp hiện trường
 
   ForestPoi({
     required this.id,
@@ -41,6 +42,7 @@ class ForestPoi {
     this.reminderTime,
     this.reminderEnabled = false,
     this.proximityAlert = true,
+    this.imagePaths = const [],
   });
 
   String get typeName {
@@ -111,6 +113,7 @@ class ForestPoi {
       'reminderTime': reminderTime?.toIso8601String(),
       'reminderEnabled': reminderEnabled,
       'proximityAlert': proximityAlert,
+      'imagePaths': imagePaths,
     };
   }
 
@@ -144,6 +147,11 @@ class ForestPoi {
           : null,
       reminderEnabled: map['reminderEnabled'] as bool? ?? false,
       proximityAlert: map['proximityAlert'] as bool? ?? true,
+      imagePaths: (map['imagePaths'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          const [],
     );
   }
 }

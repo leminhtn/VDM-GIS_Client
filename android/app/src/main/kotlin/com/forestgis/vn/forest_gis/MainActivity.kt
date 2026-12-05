@@ -1,5 +1,6 @@
 package com.forestgis.vn.forest_gis
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -8,6 +9,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,6 +23,10 @@ import kotlin.math.roundToInt
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.vdmgis.vn/app_installer"
     private val PDF_RENDER_CHANNEL = "com.vdmgis.vn/pdf_renderer"
+    private val CAMERA_CHANNEL = "com.vdmgis.vn/camera"
+    private val CAMERA_REQUEST_CODE = 2026
+    private var pendingCameraResult: MethodChannel.Result? = null
+    private var pendingPhotoFile: File? = null
     private val pdfExecutor = Executors.newSingleThreadExecutor()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -146,6 +152,54 @@ class MainActivity : FlutterActivity() {
                 }
             } else {
                 result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CAMERA_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "capturePhoto") {
+                if (pendingCameraResult != null) {
+                    result.error("CAMERA_BUSY", "Đang mở máy ảnh", null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    val photoFile = File(cacheDir, "poi_capture_${System.currentTimeMillis()}.jpg")
+                    val photoUri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        photoFile
+                    )
+                    val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                        putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    pendingCameraResult = result
+                    pendingPhotoFile = photoFile
+                    startActivityForResult(intent, CAMERA_REQUEST_CODE)
+                } catch (e: Exception) {
+                    pendingCameraResult = null
+                    pendingPhotoFile = null
+                    result.error("CAMERA_ERROR", e.localizedMessage ?: "Không thể mở máy ảnh", null)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CAMERA_REQUEST_CODE) {
+            val res = pendingCameraResult
+            val file = pendingPhotoFile
+            pendingCameraResult = null
+            pendingPhotoFile = null
+            if (res != null) {
+                if (resultCode == Activity.RESULT_OK && file != null && file.exists() && file.length() > 0) {
+                    res.success(file.absolutePath)
+                } else {
+                    file?.delete()
+                    res.success(null)
+                }
             }
         }
     }
