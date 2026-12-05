@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import '../models/forest_plot.dart';
 import '../models/forest_poi.dart';
+import '../models/raster_overlay.dart';
 
 class SyncConfig {
   static const String defaultFirebaseUrl =
@@ -56,6 +59,7 @@ class SyncResult {
   final String message;
   final int plotCount;
   final int poiCount;
+  final int overlayCount;
 
   SyncResult({
     required this.success,
@@ -63,13 +67,14 @@ class SyncResult {
     required this.message,
     this.plotCount = 0,
     this.poiCount = 0,
+    this.overlayCount = 0,
   });
 
-  factory SyncResult.success(String message, {int plotCount = 0, int poiCount = 0}) =>
-      SyncResult(success: true, message: message, plotCount: plotCount, poiCount: poiCount);
+  factory SyncResult.success(String message, {int plotCount = 0, int poiCount = 0, int overlayCount = 0}) =>
+      SyncResult(success: true, message: message, plotCount: plotCount, poiCount: poiCount, overlayCount: overlayCount);
 
-  factory SyncResult.offlineQueued(String message, {int plotCount = 0, int poiCount = 0}) =>
-      SyncResult(success: true, isOfflineQueued: true, message: message, plotCount: plotCount, poiCount: poiCount);
+  factory SyncResult.offlineQueued(String message, {int plotCount = 0, int poiCount = 0, int overlayCount = 0}) =>
+      SyncResult(success: true, isOfflineQueued: true, message: message, plotCount: plotCount, poiCount: poiCount, overlayCount: overlayCount);
 
   factory SyncResult.failure(String message) =>
       SyncResult(success: false, message: message);
@@ -80,6 +85,7 @@ class FirebaseDatasetItem {
   final String groupName;
   final int plotCount;
   final int poiCount;
+  final int overlayCount;
   final String deviceTag;
   final DateTime? updatedAt;
   final String path;
@@ -89,6 +95,7 @@ class FirebaseDatasetItem {
     required this.groupName,
     this.plotCount = 0,
     this.poiCount = 0,
+    this.overlayCount = 0,
     this.deviceTag = '',
     this.updatedAt,
     this.path = 'vdm_gis/datasets',
@@ -161,12 +168,37 @@ class FirebaseSyncService {
     return key.replaceAll(RegExp(r'[\.\#\$\[\]\/]'), '_');
   }
 
-  /// Đẩy dữ liệu của một nhóm hoặc toàn bộ lên Firebase.
+  /// Mã hóa ảnh phủ sang Base64 trên Isolate (tự thu nhỏ nhẹ nếu > 2.5MB để upload Firebase RTDB ổn định)
+  static Future<String?> _encodeOverlayImageBase64(String imagePath) async {
+    try {
+      final file = File(imagePath);
+      if (!await file.exists()) return null;
+      return await Isolate.run(() {
+        final bytes = File(imagePath).readAsBytesSync();
+        if (bytes.length <= 2500 * 1024) {
+          return base64Encode(bytes);
+        }
+        final decoded = img.decodeImage(bytes);
+        if (decoded == null) return base64Encode(bytes);
+        final resized = decoded.width >= decoded.height
+            ? (decoded.width > 1600 ? img.copyResize(decoded, width: 1600) : decoded)
+            : (decoded.height > 1600 ? img.copyResize(decoded, height: 1600) : decoded);
+        final jpgBytes = img.encodeJpg(resized, quality: 85);
+        return base64Encode(jpgBytes);
+      });
+    } catch (e) {
+      debugPrint('Lỗi mã hóa ảnh phủ Base64: $e');
+      return null;
+    }
+  }
+
+  /// Đẩy dữ liệu của một nhóm hoặc toàn bộ lên Firebase (hỗ trợ cả Lô, Mốc & Ảnh phủ GeoPDF/GPKG).
   /// Nếu không có mạng hoặc lỗi kết nối, tự động lưu vào hàng đợi Offline Cache.
   Future<SyncResult> pushDataset({
     required String groupName,
     required List<ForestPlot> plots,
     required List<ForestPoi> pois,
+    List<RasterOverlay> overlays = const [],
   }) async {
     final baseUrl = normalizeUrl(_config.url);
     if (baseUrl.isEmpty) {
@@ -181,15 +213,31 @@ class FirebaseSyncService {
       '$baseUrl/datasets/$sanitizedKey.json$authQuery',
     ];
 
+    final List<Map<String, dynamic>> overlaysPayload = [];
+    for (final o in overlays) {
+      final b64 = await _encodeOverlayImageBase64(o.imagePath);
+      if (b64 != null && b64.isNotEmpty) {
+        final m = o.toMap();
+        m['imageBase64'] = b64;
+        overlaysPayload.add(m);
+      }
+    }
+
     final payload = {
       'groupName': groupName,
       'deviceTag': _config.deviceTag,
       'updatedAt': DateTime.now().toIso8601String(),
       'plotCount': plots.length,
       'poiCount': pois.length,
+      'overlayCount': overlaysPayload.length,
       'plots': plots.map((p) => p.toMap()).toList(),
       'pois': pois.map((p) => p.toMap()).toList(),
+      if (overlaysPayload.isNotEmpty) 'overlays': overlaysPayload,
     };
+
+    final timeoutDuration = overlaysPayload.isNotEmpty
+        ? const Duration(seconds: 30)
+        : const Duration(seconds: 8);
 
     try {
       bool anySuccess = false;
@@ -201,7 +249,7 @@ class FirebaseSyncService {
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode(payload),
             )
-            .timeout(const Duration(seconds: 8))
+            .timeout(timeoutDuration)
             .catchError((_) => http.Response('', 500));
         lastStatusCode = res.statusCode;
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -219,6 +267,7 @@ class FirebaseSyncService {
             'updatedAt': DateTime.now().toIso8601String(),
             'plotCount': plots.length,
             'poiCount': pois.length,
+            'overlayCount': overlaysPayload.length,
           };
           http.put(
             Uri.parse('$baseUrl/vdm_gis/dataset_metadata/$sanitizedKey.json$authQuery'),
@@ -231,9 +280,10 @@ class FirebaseSyncService {
         await saveConfig(_config);
         processOfflineQueue();
         return SyncResult.success(
-          'Đã đồng bộ thành công lên Firebase!\n(${plots.length} Lô, ${pois.length} Mốc)',
+          'Đã đồng bộ thành công lên Firebase!\n(${plots.length} Lô, ${pois.length} Mốc, ${overlaysPayload.length} Ảnh phủ)',
           plotCount: plots.length,
           poiCount: pois.length,
+          overlayCount: overlaysPayload.length,
         );
       } else {
         await _enqueueOffline(payload);
@@ -241,6 +291,7 @@ class FirebaseSyncService {
           'Máy chủ phản hồi mã $lastStatusCode. Đã lưu vào bộ nhớ cache máy để thử lại khi có mạng!',
           plotCount: plots.length,
           poiCount: pois.length,
+          overlayCount: overlaysPayload.length,
         );
       }
     } catch (e) {
@@ -251,6 +302,7 @@ class FirebaseSyncService {
         'Không có mạng (Ngoại tuyến). Đã lưu vào bộ nhớ cache máy!\nKhi có mạng sẽ tự động đẩy lên server.',
         plotCount: plots.length,
         poiCount: pois.length,
+        overlayCount: overlaysPayload.length,
       );
     }
   }
@@ -423,6 +475,7 @@ class FirebaseSyncService {
       String groupName = key;
       int plotCount = 0;
       int poiCount = 0;
+      int overlayCount = 0;
       String deviceTag = '';
       DateTime? updatedAt;
 
@@ -430,6 +483,7 @@ class FirebaseSyncService {
         final fieldUrl = '$baseUrl/$path/$key/groupName.json$authParam';
         final countUrl = '$baseUrl/$path/$key/plotCount.json$authParam';
         final poiUrl = '$baseUrl/$path/$key/poiCount.json$authParam';
+        final overlayUrl = '$baseUrl/$path/$key/overlayCount.json$authParam';
         final devUrl = '$baseUrl/$path/$key/deviceTag.json$authParam';
         final dateUrl = '$baseUrl/$path/$key/updatedAt.json$authParam';
 
@@ -437,6 +491,7 @@ class FirebaseSyncService {
           http.get(Uri.parse(fieldUrl)).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500)),
           http.get(Uri.parse(countUrl)).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500)),
           http.get(Uri.parse(poiUrl)).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500)),
+          http.get(Uri.parse(overlayUrl)).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500)),
           http.get(Uri.parse(devUrl)).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500)),
           http.get(Uri.parse(dateUrl)).timeout(const Duration(seconds: 5)).catchError((_) => http.Response('', 500)),
         ]);
@@ -455,10 +510,14 @@ class FirebaseSyncService {
         }
         if (results[3].statusCode == 200 && results[3].body.isNotEmpty && results[3].body != 'null') {
           final val = jsonDecode(results[3].body);
-          if (val is String) deviceTag = val;
+          if (val is num) overlayCount = val.toInt();
         }
         if (results[4].statusCode == 200 && results[4].body.isNotEmpty && results[4].body != 'null') {
           final val = jsonDecode(results[4].body);
+          if (val is String) deviceTag = val;
+        }
+        if (results[5].statusCode == 200 && results[5].body.isNotEmpty && results[5].body != 'null') {
+          final val = jsonDecode(results[5].body);
           if (val is String) updatedAt = DateTime.tryParse(val);
         }
       } catch (_) {}
@@ -468,6 +527,7 @@ class FirebaseSyncService {
         groupName: groupName,
         plotCount: plotCount,
         poiCount: poiCount,
+        overlayCount: overlayCount,
         deviceTag: deviceTag,
         updatedAt: updatedAt,
         path: path,
@@ -501,10 +561,10 @@ class FirebaseSyncService {
     for (var path in pathsToTry) {
       final endpoint = '$baseUrl/$path/$sanitizedKey.json$authParam';
       try {
-        final response = await http.get(Uri.parse(endpoint)).timeout(const Duration(seconds: 15));
+        final response = await http.get(Uri.parse(endpoint)).timeout(const Duration(seconds: 30));
         if (response.statusCode >= 200 && response.statusCode < 300) {
           final data = jsonDecode(response.body);
-          if (data is Map<String, dynamic> && (data['plots'] != null || data['pois'] != null || data['groupName'] != null)) {
+          if (data is Map<String, dynamic> && (data['plots'] != null || data['pois'] != null || data['overlays'] != null || data['groupName'] != null)) {
             return data;
           }
         }

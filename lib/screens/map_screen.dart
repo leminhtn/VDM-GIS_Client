@@ -252,7 +252,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final Set<String> existingGroups = {
       ..._plots.map((p) => p.groupName),
       ..._poiList.map((p) => p.groupName),
-      ..._rasterOverlays.map((o) => o.groupName),
     };
 
     final List<String> ordered = _datasetGroupOrder.where((g) => existingGroups.contains(g)).toList();
@@ -7518,9 +7517,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
               int totalDownloadedPlots = 0;
               int totalDownloadedPois = 0;
+              int totalDownloadedOverlays = 0;
               final List<ForestPlot> allNewPlots = [];
               final List<ForestPoi> allNewPois = [];
+              final List<RasterOverlay> allNewOverlays = [];
               final Set<String> groupsUpdated = {};
+
+              final docsDir = await getApplicationDocumentsDirectory();
+              final overlayOutDir = Directory('${docsDir.path}/raster_overlays');
+              if (!await overlayOutDir.exists()) {
+                await overlayOutDir.create(recursive: true);
+              }
 
               for (var item in targets) {
                 setSheetState(() {
@@ -7531,12 +7538,32 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 if (data != null) {
                   final rawPlots = data['plots'] as List<dynamic>? ?? [];
                   final rawPois = data['pois'] as List<dynamic>? ?? [];
+                  final rawOverlays = data['overlays'] as List<dynamic>? ?? [];
                   final gName = (data['groupName'] as String?)?.trim().isNotEmpty == true
                       ? (data['groupName'] as String).trim()
                       : item.displayName;
 
                   final dlPlots = rawPlots.map((e) => ForestPlot.fromMap(e as Map<String, dynamic>)).toList();
                   final dlPois = rawPois.map((e) => ForestPoi.fromMap(e as Map<String, dynamic>)).toList();
+
+                  for (int i = 0; i < rawOverlays.length; i++) {
+                    final oMap = Map<String, dynamic>.from(rawOverlays[i] as Map);
+                    final b64 = oMap['imageBase64'] as String?;
+                    if (b64 != null && b64.isNotEmpty) {
+                      try {
+                        final imgBytes = base64Decode(b64);
+                        final outFile = File(
+                          '${overlayOutDir.path}/cloud_${DateTime.now().millisecondsSinceEpoch}_$i.png',
+                        );
+                        await outFile.writeAsBytes(imgBytes);
+                        oMap['imagePath'] = outFile.path;
+                        allNewOverlays.add(RasterOverlay.fromMap(oMap));
+                        totalDownloadedOverlays++;
+                      } catch (e) {
+                        debugPrint('Lỗi giải mã ảnh phủ từ Firebase: $e');
+                      }
+                    }
+                  }
 
                   allNewPlots.addAll(dlPlots);
                   allNewPois.addAll(dlPois);
@@ -7552,11 +7579,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                     for (var g in groupsUpdated) {
                       _plots.removeWhere((p) => p.groupName == g);
                       _poiList.removeWhere((p) => p.groupName == g);
+                      _rasterOverlays.removeWhere((o) => o.groupName == g);
                       _hiddenGroups.remove(g);
                     }
                   }
                   _plots.addAll(allNewPlots);
                   _poiList.addAll(allNewPois);
+                  _rasterOverlays.addAll(allNewOverlays);
                   for (var g in groupsUpdated) {
                     _hiddenGroups.remove(g);
                   }
@@ -7566,6 +7595,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
                 if (allNewPlots.isNotEmpty) {
                   _mapController.move(allNewPlots.first.center, 15.0);
+                } else if (allNewOverlays.isNotEmpty) {
+                  _mapController.move(allNewOverlays.first.center, 13.5);
                 }
               }
 
@@ -7574,7 +7605,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               }
 
               _showToast(
-                'Tải thành công $totalDownloadedPlots Lô, $totalDownloadedPois Mốc từ ${targets.length} file về bản đồ!',
+                'Tải thành công $totalDownloadedPlots Lô, $totalDownloadedPois Mốc, $totalDownloadedOverlays Ảnh phủ từ ${targets.length} file về bản đồ!',
               );
             }
 
@@ -7813,6 +7844,19 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.orange.shade800),
                                                       ),
                                                     ),
+                                                  if (item.overlayCount > 0)
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.purple.shade50,
+                                                        borderRadius: BorderRadius.circular(4),
+                                                        border: Border.all(color: Colors.purple.shade300),
+                                                      ),
+                                                      child: Text(
+                                                        '🖼️ ${item.overlayCount} Ảnh phủ',
+                                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.purple.shade800),
+                                                      ),
+                                                    ),
                                                   Container(
                                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                     decoration: BoxDecoration(
@@ -7932,13 +7976,18 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     bool isSyncing = false;
     int pendingQueueCount = await syncService.getPendingQueueCount();
 
-    // Lấy danh sách tên các nhóm hiện có
+    // Lấy danh sách tên các nhóm hiện có (bao gồm cả Lô, Mốc & Ảnh phủ GeoPDF/GPKG)
     final Set<String> groupNames = {};
     for (var p in _plots) {
       groupNames.add(p.groupName);
     }
     for (var p in _poiList) {
       groupNames.add(p.groupName);
+    }
+    for (var o in _rasterOverlays) {
+      if (o.groupName.trim().isNotEmpty) {
+        groupNames.add(o.groupName);
+      }
     }
     String selectedGroup = 'Tất cả các nhóm';
 
@@ -8195,13 +8244,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                   int successGroups = 0;
                                   int totalPlots = 0;
                                   int totalPois = 0;
+                                  int totalOverlays = 0;
                                   bool anyOffline = false;
 
                                   if (selectedGroup == 'Tất cả các nhóm') {
                                     // Xóa nhánh gộp cũ 'Toan_Bo_Du_Lieu' nếu có để Firebase hiển thị từng nhóm rõ ràng
                                     syncService.deleteDataset('Toan_Bo_Du_Lieu');
 
-                                    // Lấy tất cả các nhóm dữ liệu riêng biệt để đẩy thành từng nhánh riêng
+                                    // Lấy tất cả các nhóm dữ liệu riêng biệt (gồm cả ảnh phủ GeoPDF/GPKG) để đẩy thành từng nhánh riêng
                                     final Set<String> groupsToSync = {};
                                     for (var p in _plots) {
                                       if (p.groupName.trim().isNotEmpty) {
@@ -8213,6 +8263,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                         groupsToSync.add(p.groupName.trim());
                                       }
                                     }
+                                    for (var o in _rasterOverlays) {
+                                      if (o.groupName.trim().isNotEmpty) {
+                                        groupsToSync.add(o.groupName.trim());
+                                      }
+                                    }
                                     if (groupsToSync.isEmpty) {
                                       groupsToSync.add('Du_Lieu_Mac_Dinh');
                                     }
@@ -8220,37 +8275,43 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                     for (var gName in groupsToSync) {
                                       final plotsInGroup = _plots.where((p) => p.groupName == gName).toList();
                                       final poisInGroup = _poiList.where((p) => p.groupName == gName).toList();
+                                      final overlaysInGroup = _rasterOverlays.where((o) => o.groupName == gName).toList();
                                       final res = await syncService.pushDataset(
                                         groupName: gName,
                                         plots: plotsInGroup,
                                         pois: poisInGroup,
+                                        overlays: overlaysInGroup,
                                       );
                                       if (res.isOfflineQueued) anyOffline = true;
                                       if (res.success) successGroups++;
                                       totalPlots += plotsInGroup.length;
                                       totalPois += poisInGroup.length;
+                                      totalOverlays += overlaysInGroup.length;
                                     }
                                   } else {
                                     final plotsToSync = _plots.where((p) => p.groupName == selectedGroup).toList();
                                     final poisToSync = _poiList.where((p) => p.groupName == selectedGroup).toList();
+                                    final overlaysToSync = _rasterOverlays.where((o) => o.groupName == selectedGroup).toList();
                                     final res = await syncService.pushDataset(
                                       groupName: selectedGroup,
                                       plots: plotsToSync,
                                       pois: poisToSync,
+                                      overlays: overlaysToSync,
                                     );
                                     if (res.isOfflineQueued) anyOffline = true;
                                     if (res.success) successGroups = 1;
                                     totalPlots = plotsToSync.length;
                                     totalPois = poisToSync.length;
+                                    totalOverlays = overlaysToSync.length;
                                   }
 
                                   pendingQueueCount = await syncService.getPendingQueueCount();
                                   setSheetState(() => isSyncing = false);
 
                                   if (anyOffline) {
-                                    _showToast('Không có mạng. Đã lưu $totalPlots Lô vào bộ nhớ cache máy!\nSẽ tự động đẩy lên server khi có mạng.');
+                                    _showToast('Không có mạng. Đã lưu $totalPlots Lô, $totalOverlays Ảnh phủ vào bộ nhớ cache máy!\nSẽ tự động đẩy lên server khi có mạng.');
                                   } else {
-                                    _showToast('Đã đồng bộ thành công $successGroups nhóm riêng biệt lên Firebase!\n(Tổng cộng $totalPlots Lô, $totalPois Mốc)');
+                                    _showToast('Đã đồng bộ thành công $successGroups nhóm riêng biệt lên Firebase!\n(Tổng cộng $totalPlots Lô, $totalPois Mốc, $totalOverlays Ảnh phủ)');
                                   }
                                 },
                               ),
