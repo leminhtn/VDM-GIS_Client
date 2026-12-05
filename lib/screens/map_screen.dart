@@ -2360,196 +2360,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// Bảng nắn chỉnh tọa độ trực tiếp cho Lớp phủ Bản đồ ảnh (GeoPackage Raster Tiles)
-  void _showRasterOverlayCalibrationDialog(RasterOverlay overlay, [VoidCallback? onDone]) {
-    double stepMeters = 20.0;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (calibCtx) => StatefulBuilder(
-        builder: (context, setCalibState) {
-          final dyMeters = (overlay.offsetLat * 111000).round();
-          final dxMeters = (overlay.offsetLng * 111000 * 0.97).round();
-
-          void applyShift(double deltaLatMeters, double deltaLngMeters) {
-            final dLat = deltaLatMeters / 111000.0;
-            final dLng = deltaLngMeters / (111000.0 * 0.97);
-            setState(() {
-              overlay.offsetLat += dLat;
-              overlay.offsetLng += dLng;
-            });
-            setCalibState(() {});
-            onDone?.call();
-            _savePersistentData();
-          }
-
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-              boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 10)],
-            ),
-            child: SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.straighten, color: Color(0xFF2E7D32)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Nắn tọa độ: ${overlay.name}',
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(calibCtx),
-                      ),
-                    ],
-                  ),
-                  const Divider(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        Text(
-                          'Bắc/Nam: ${dyMeters >= 0 ? "+$dyMeters" : dyMeters} m',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: dyMeters != 0 ? const Color(0xFF2E7D32) : Colors.black87,
-                          ),
-                        ),
-                        Text(
-                          'Đông/Tây: ${dxMeters >= 0 ? "+$dxMeters" : dxMeters} m',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: dxMeters != 0 ? const Color(0xFF1E88E5) : Colors.black87,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text('Bước dịch: ', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                      ...[5.0, 20.0, 50.0, 100.0, 500.0].map((step) => Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            child: ChoiceChip(
-                              label: Text('${step.toInt()}m', style: const TextStyle(fontSize: 11)),
-                              selected: stepMeters == step,
-                              selectedColor: const Color(0xFF2E7D32).withValues(alpha: 0.2),
-                              onSelected: (_) => setCalibState(() => stepMeters = step),
-                            ),
-                          )),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        iconSize: 36,
-                        icon: const Icon(Icons.arrow_drop_up, color: Color(0xFF2E7D32)),
-                        onPressed: () => applyShift(stepMeters, 0),
-                        tooltip: 'Dịch lên phía Bắc',
-                      ),
-                    ],
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        iconSize: 36,
-                        icon: const Icon(Icons.arrow_left, color: Color(0xFF1E88E5)),
-                        onPressed: () => applyShift(0, -stepMeters),
-                        tooltip: 'Dịch sang phía Tây',
-                      ),
-                      const SizedBox(width: 40),
-                      IconButton(
-                        iconSize: 36,
-                        icon: const Icon(Icons.arrow_right, color: Color(0xFF1E88E5)),
-                        onPressed: () => applyShift(0, stepMeters),
-                        tooltip: 'Dịch sang phía Đông',
-                      ),
-                    ],
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        iconSize: 36,
-                        icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF2E7D32)),
-                        onPressed: () => applyShift(-stepMeters, 0),
-                        tooltip: 'Dịch xuống phía Nam',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.my_location, size: 16),
-                        label: const Text('🎯 Khớp chuẩn KMZ Kratie (+497m)', style: TextStyle(fontSize: 12)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF2E7D32),
-                          side: const BorderSide(color: Color(0xFF2E7D32)),
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            overlay.offsetLat = 0.004481;
-                            overlay.offsetLng = 0.0;
-                          });
-                          setCalibState(() {});
-                          onDone?.call();
-                          _savePersistentData();
-                          _showToast('Đã nắn khớp chuẩn xác 100% với file KMZ Kratie!');
-                        },
-                      ),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.refresh, size: 16),
-                        label: const Text('↺ Đặt lại gốc (0m)', style: TextStyle(fontSize: 12)),
-                        onPressed: () {
-                          setState(() {
-                            overlay.offsetLat = 0.0;
-                            overlay.offsetLng = 0.0;
-                          });
-                          setCalibState(() {});
-                          onDone?.call();
-                          _savePersistentData();
-                          _showToast('Đã khôi phục về tọa độ gốc');
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   // -------------------------------------------------------------
   // SỐ HÓA & NẮN SỬA ĐỈNH LÔ
   // -------------------------------------------------------------
@@ -6073,6 +5883,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   // BẢNG QUẢN LÝ LỚP & TÔ MÀU VÙNG/NHÓM
   // -------------------------------------------------------------
   void _showLayerManagerSheet() {
+    bool isOverlaysExpanded = true;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -6201,7 +6012,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                 final overlaysInGroup = _rasterOverlays.where((o) => o.groupName == gName).toList();
                                 String groupSub = '';
                                 if (overlaysInGroup.isNotEmpty) {
-                                  groupSub = 'Bản đồ ảnh nắn tọa độ • ${overlaysInGroup.length} lớp ảnh';
+                                  groupSub = 'Bản đồ ảnh phủ • ${overlaysInGroup.length} lớp ảnh';
                                 } else if (plotsInGroup.isNotEmpty && poisInGroup.isNotEmpty) {
                                   groupSub = '${plotsInGroup.length} Lô • ${totalHa.toStringAsFixed(1)} ha • ${poisInGroup.length} Mốc';
                                 } else if (plotsInGroup.isNotEmpty) {
@@ -6223,75 +6034,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                   ),
                                   child: Row(
                                     children: [
-                                      // Cụm di chuyển thứ tự Lớp (Lên / Xuống)
-                                      Container(
-                                        margin: const EdgeInsets.only(right: 4),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            InkWell(
-                                              borderRadius: BorderRadius.circular(4),
-                                              onTap: index > 0
-                                                  ? () {
-                                                      final item = _datasetGroupOrder.removeAt(index);
-                                                      _datasetGroupOrder.insert(index - 1, item);
-                                                      _savePersistentData();
-                                                      setState(() {});
-                                                      setSheetState(() {});
-                                                      _showToast('Đã di chuyển "$gName" lên vị trí #$index');
-                                                    }
-                                                  : null,
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(2.0),
-                                                child: Icon(
-                                                  Icons.arrow_drop_up,
-                                                  size: 24,
-                                                  color: index > 0 ? const Color(0xFF2E7D32) : Colors.grey.shade300,
-                                                ),
-                                              ),
-                                            ),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                              decoration: BoxDecoration(
-                                                color: index == 0
-                                                    ? const Color(0xFF2E7D32)
-                                                    : const Color(0xFF2E7D32).withValues(alpha: 0.12),
-                                                borderRadius: BorderRadius.circular(4),
-                                              ),
-                                              child: Text(
-                                                '#${index + 1}',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: index == 0 ? Colors.white : const Color(0xFF2E7D32),
-                                                ),
-                                              ),
-                                            ),
-                                            InkWell(
-                                              borderRadius: BorderRadius.circular(4),
-                                              onTap: index < allGroupNames.length - 1
-                                                  ? () {
-                                                      final item = _datasetGroupOrder.removeAt(index);
-                                                      _datasetGroupOrder.insert(index + 1, item);
-                                                      _savePersistentData();
-                                                      setState(() {});
-                                                      setSheetState(() {});
-                                                      _showToast('Đã di chuyển "$gName" xuống vị trí #${index + 2}');
-                                                    }
-                                                  : null,
-                                              child: Padding(
-                                                padding: const EdgeInsets.all(2.0),
-                                                child: Icon(
-                                                  Icons.arrow_drop_down,
-                                                  size: 24,
-                                                  color: index < allGroupNames.length - 1 ? const Color(0xFF2E7D32) : Colors.grey.shade300,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-
                                       // Cụm di chuyển thứ tự Lớp (Lên / Xuống)
                                       Container(
                                         margin: const EdgeInsets.only(right: 4),
@@ -6408,53 +6150,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                               groupSub,
                                               style: TextStyle(fontSize: 11, color: isHidden ? Colors.grey : Colors.grey.shade600),
                                             ),
-                                            if (overlaysInGroup.isNotEmpty) ...[
-                                              const SizedBox(height: 4),
-                                              Row(
-                                                children: [
-                                                  const Icon(Icons.opacity, size: 13, color: Colors.blueGrey),
-                                                  const SizedBox(width: 3),
-                                                  Text(
-                                                    '${(overlaysInGroup.first.opacity * 100).toInt()}%',
-                                                    style: const TextStyle(fontSize: 10, color: Colors.blueGrey, fontWeight: FontWeight.bold),
-                                                  ),
-                                                  Expanded(
-                                                    child: SliderTheme(
-                                                      data: SliderTheme.of(context).copyWith(
-                                                        trackHeight: 2,
-                                                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                                                      ),
-                                                      child: Slider(
-                                                        value: overlaysInGroup.first.opacity,
-                                                        min: 0.1,
-                                                        max: 1.0,
-                                                        activeColor: const Color(0xFF2E7D32),
-                                                        onChanged: (val) {
-                                                          setState(() {
-                                                            for (var o in overlaysInGroup) {
-                                                              o.opacity = val;
-                                                            }
-                                                          });
-                                                          setSheetState(() {});
-                                                          _savePersistentData();
-                                                        },
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  IconButton(
-                                                    padding: EdgeInsets.zero,
-                                                    constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                                                    icon: const Icon(Icons.tune, size: 16, color: Color(0xFF2E7D32)),
-                                                    tooltip: 'Nắn chỉnh tọa độ lớp ảnh',
-                                                    onPressed: () {
-                                                      _showRasterOverlayCalibrationDialog(overlaysInGroup.first, () {
-                                                        setSheetState(() {});
-                                                      });
-                                                    },
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
                                           ],
                                         ),
                                       ),
@@ -6576,6 +6271,372 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(height: 16),
+
+                      // PHẦN 2: QUẢN LÝ ẢNH PHỦ (GeoPDF / GeoPackage Raster)
+                      if (_rasterOverlays.isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0E1B2A),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFF1E3A5F)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () => setSheetState(() => isOverlaysExpanded = !isOverlaysExpanded),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(7),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF16293E),
+                                        borderRadius: BorderRadius.circular(9),
+                                        border: Border.all(color: const Color(0xFF294B70)),
+                                      ),
+                                      child: const Icon(Icons.image_outlined, color: Color(0xFF64B5F6), size: 18),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    const Expanded(
+                                      child: Text(
+                                        'ẢNH PHỦ',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          letterSpacing: 0.6,
+                                          color: Color(0xFF81C7F5),
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF1A314A),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        '${_rasterOverlays.length}',
+                                        style: const TextStyle(color: Color(0xFF81C7F5), fontSize: 12, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      isOverlaysExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_up,
+                                      color: const Color(0xFF81C7F5),
+                                      size: 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (isOverlaysExpanded) ...[
+                                const SizedBox(height: 12),
+                                ..._rasterOverlays.asMap().entries.map((entry) {
+                                  final idx = entry.key;
+                                  final overlay = entry.value;
+                                  final opacityPct = (overlay.opacity * 100).round();
+
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF2A180B),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: overlay.isVisible
+                                            ? const Color(0xFF7B4318)
+                                            : Colors.white12,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(10),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF3A2110),
+                                                borderRadius: BorderRadius.circular(11),
+                                                border: Border.all(color: const Color(0xFF7B4318)),
+                                              ),
+                                              child: const Icon(Icons.image_outlined, color: Color(0xFFFFB74D), size: 22),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    overlay.name,
+                                                    style: TextStyle(
+                                                      color: overlay.isVisible ? Colors.white : Colors.white54,
+                                                      fontWeight: FontWeight.bold,
+                                                      fontSize: 14,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    overlay.groupName,
+                                                    style: const TextStyle(color: Color(0xFFFFCC80), fontSize: 11),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            // Zoom tới ảnh phủ
+                                            InkWell(
+                                              borderRadius: BorderRadius.circular(10),
+                                              onTap: () {
+                                                Navigator.pop(ctx);
+                                                if (!overlay.isVisible) {
+                                                  setState(() => overlay.isVisible = true);
+                                                  _savePersistentData();
+                                                }
+                                                _mapController.move(overlay.center, 13.5);
+                                                _showToast('Đã di chuyển tới ảnh phủ "${overlay.name}"');
+                                              },
+                                              child: Container(
+                                                padding: const EdgeInsets.all(8),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF15324B),
+                                                  borderRadius: BorderRadius.circular(10),
+                                                  border: Border.all(color: const Color(0xFF2A5880)),
+                                                ),
+                                                child: const Icon(Icons.search, color: Color(0xFF64B5F6), size: 19),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            // Đổi thứ tự lên/xuống
+                                            Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                InkWell(
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  onTap: idx > 0
+                                                      ? () {
+                                                          setState(() {
+                                                            final item = _rasterOverlays.removeAt(idx);
+                                                            _rasterOverlays.insert(idx - 1, item);
+                                                          });
+                                                          _savePersistentData();
+                                                          setSheetState(() {});
+                                                        }
+                                                      : null,
+                                                  child: Container(
+                                                    width: 28,
+                                                    height: 20,
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFF3A2110),
+                                                      borderRadius: BorderRadius.circular(6),
+                                                    ),
+                                                    child: Icon(
+                                                      Icons.keyboard_arrow_up,
+                                                      size: 16,
+                                                      color: idx > 0 ? const Color(0xFFFFB74D) : Colors.white24,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 3),
+                                                InkWell(
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  onTap: idx < _rasterOverlays.length - 1
+                                                      ? () {
+                                                          setState(() {
+                                                            final item = _rasterOverlays.removeAt(idx);
+                                                            _rasterOverlays.insert(idx + 1, item);
+                                                          });
+                                                          _savePersistentData();
+                                                          setSheetState(() {});
+                                                        }
+                                                      : null,
+                                                  child: Container(
+                                                    width: 28,
+                                                    height: 20,
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFF3A2110),
+                                                      borderRadius: BorderRadius.circular(6),
+                                                    ),
+                                                    child: Icon(
+                                                      Icons.keyboard_arrow_down,
+                                                      size: 16,
+                                                      color: idx < _rasterOverlays.length - 1 ? const Color(0xFFFFB74D) : Colors.white24,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(width: 6),
+                                            // Nút xóa ảnh phủ
+                                            InkWell(
+                                              borderRadius: BorderRadius.circular(10),
+                                              onTap: () {
+                                                showDialog(
+                                                  context: context,
+                                                  builder: (delCtx) => AlertDialog(
+                                                    title: const Text('Xóa ảnh phủ', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                                    content: Text('Bạn có chắc muốn xóa lớp ảnh "${overlay.name}"?'),
+                                                    actions: [
+                                                      TextButton(onPressed: () => Navigator.pop(delCtx), child: const Text('Hủy')),
+                                                      ElevatedButton(
+                                                        style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+                                                        onPressed: () {
+                                                          setState(() {
+                                                            _rasterOverlays.removeAt(idx);
+                                                          });
+                                                          _savePersistentData();
+                                                          Navigator.pop(delCtx);
+                                                          setSheetState(() {});
+                                                          _showToast('Đã xóa ảnh phủ "${overlay.name}"');
+                                                        },
+                                                        child: const Text('Xóa'),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                );
+                                              },
+                                              child: Container(
+                                                padding: const EdgeInsets.all(8),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF3E1820),
+                                                  borderRadius: BorderRadius.circular(10),
+                                                  border: Border.all(color: const Color(0xFF7D2E3B)),
+                                                ),
+                                                child: const Icon(Icons.delete_outline, color: Color(0xFFEF9A9A), size: 19),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 10),
+                                        const Center(
+                                          child: Text(
+                                            'Độ trong suốt',
+                                            style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          children: [
+                                            // Nút Ẩn/Hiện tròn
+                                            InkWell(
+                                              borderRadius: BorderRadius.circular(20),
+                                              onTap: () {
+                                                setState(() => overlay.isVisible = !overlay.isVisible);
+                                                _savePersistentData();
+                                                setSheetState(() {});
+                                              },
+                                              child: Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: const Color(0xFF15293E),
+                                                  border: Border.all(color: const Color(0xFF2B4D70)),
+                                                ),
+                                                child: Icon(
+                                                  overlay.isVisible ? Icons.visibility : Icons.visibility_off,
+                                                  color: overlay.isVisible ? Colors.white : Colors.white38,
+                                                  size: 18,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            // Nút giảm -
+                                            InkWell(
+                                              borderRadius: BorderRadius.circular(20),
+                                              onTap: () {
+                                                setState(() {
+                                                  overlay.opacity = (overlay.opacity - 0.05).clamp(0.0, 1.0);
+                                                });
+                                                _savePersistentData();
+                                                setSheetState(() {});
+                                              },
+                                              child: Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: const Color(0xFF15293E),
+                                                  border: Border.all(color: const Color(0xFF2B4D70)),
+                                                ),
+                                                child: const Icon(Icons.remove, color: Colors.white70, size: 18),
+                                              ),
+                                            ),
+                                            // Thanh trượt rộng rãi
+                                            Expanded(
+                                              child: SliderTheme(
+                                                data: SliderTheme.of(context).copyWith(
+                                                  trackHeight: 4,
+                                                  activeTrackColor: const Color(0xFF29B6F6),
+                                                  inactiveTrackColor: const Color(0xFF263B52),
+                                                  thumbColor: Colors.white,
+                                                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
+                                                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+                                                ),
+                                                child: Slider(
+                                                  value: overlay.opacity.clamp(0.0, 1.0),
+                                                  min: 0.0,
+                                                  max: 1.0,
+                                                  onChanged: (val) {
+                                                    setState(() => overlay.opacity = val);
+                                                    setSheetState(() {});
+                                                    _savePersistentData();
+                                                  },
+                                                ),
+                                              ),
+                                            ),
+                                            // Nút tăng +
+                                            InkWell(
+                                              borderRadius: BorderRadius.circular(20),
+                                              onTap: () {
+                                                setState(() {
+                                                  overlay.opacity = (overlay.opacity + 0.05).clamp(0.0, 1.0);
+                                                });
+                                                _savePersistentData();
+                                                setSheetState(() {});
+                                              },
+                                              child: Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: const Color(0xFF15293E),
+                                                  border: Border.all(color: const Color(0xFF2B4D70)),
+                                                ),
+                                                child: const Icon(Icons.add, color: Colors.white70, size: 18),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            SizedBox(
+                                              width: 42,
+                                              child: Text(
+                                                '$opacityPct%',
+                                                textAlign: TextAlign.right,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
 
                       // Mục cấu hình Tô màu & Nhãn nâng cao
                       InkWell(
