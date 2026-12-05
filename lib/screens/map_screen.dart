@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
@@ -24,6 +25,7 @@ import '../utils/kml_parser.dart';
 import '../utils/gpx_parser.dart';
 import '../utils/gpkg_parser.dart';
 import '../utils/tiff_parser.dart';
+import '../utils/geopdf_parser.dart';
 import '../utils/vn2000_table_parser.dart';
 import '../services/firebase_sync_service.dart';
 import '../services/user_session_tracker.dart';
@@ -1635,6 +1637,19 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 ),
                 const Divider(height: 1),
 
+                // 6. GeoPDF / PDF Bản đồ
+                ListTile(
+                  dense: true,
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFFCE4EC), child: Icon(Icons.picture_as_pdf, color: Color(0xFFC2185B))),
+                  title: const Text('Nạp GeoPDF / PDF Bản đồ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  subtitle: const Text('Bản đồ GeoPDF (QGIS/ArcGIS) hoặc PDF bảng tọa độ'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _pickFileWithExtension(['pdf']);
+                  },
+                ),
+                const Divider(height: 1),
+
                 // 6. TẢI TỪ SERVER CLOUD (FIREBASE)
                 ListTile(
                   dense: true,
@@ -1816,24 +1831,120 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
   }
 
-  // Xử lý nạp file PDF: Quét tọa độ VN-2000 hoặc mở trình xem
-  Future<void> _handlePdfImport(String filePath, String fileName) async {
-    _showToast('Đang quét bảng tọa độ VN-2000 trong file PDF...');
+  static const MethodChannel _pdfRenderChannel = MethodChannel('com.vdmgis.vn/pdf_renderer');
 
-    // Mặc định kinh tuyến trục Đắk Nông (108.5°) nếu tên file có chữ DNK / Dak Nong
+  // Xử lý nạp file GeoPDF / PDF: Tự động giải mã tọa độ GeoPDF, render lớp ảnh khớp vệ tinh & trích xuất bảng đỉnh
+  Future<void> _handlePdfImport(String filePath, String fileName) async {
+    _showToast('Đang phân tích dữ liệu không gian GeoPDF...');
+
+    final geoMeta = await GeoPdfParser.parseFile(filePath);
+
+    if (geoMeta.isGeoPdf) {
+      bool addedOverlay = false;
+      bool addedPlot = false;
+
+      // 1. Render trang GeoPDF sang ảnh PNG độ phân giải cao (crop đúng Viewport BBox)
+      try {
+        final docsDir = await getApplicationDocumentsDirectory();
+        final outDir = Directory('${docsDir.path}/raster_overlays');
+        if (!await outDir.exists()) {
+          await outDir.create(recursive: true);
+        }
+        final outPngPath = '${outDir.path}/geopdf_${DateTime.now().millisecondsSinceEpoch}.png';
+
+        final renderedPath = await _pdfRenderChannel.invokeMethod<String>('renderPdfPage', {
+          'pdfPath': filePath,
+          'outPngPath': outPngPath,
+          'pageIndex': geoMeta.pageIndex,
+          'maxDimension': 2400,
+          'cropLeft': geoMeta.cropRect.left,
+          'cropTop': geoMeta.cropRect.top,
+          'cropRight': geoMeta.cropRect.right,
+          'cropBottom': geoMeta.cropRect.bottom,
+        });
+
+        if (renderedPath != null && File(renderedPath).existsSync()) {
+          final overlay = RasterOverlay(
+            id: 'geopdf_${DateTime.now().millisecondsSinceEpoch}',
+            name: fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), ''),
+            imagePath: renderedPath,
+            south: geoMeta.south,
+            north: geoMeta.north,
+            west: geoMeta.west,
+            east: geoMeta.east,
+            groupName: fileName,
+            opacity: 0.88,
+          );
+
+          setState(() {
+            _rasterOverlays.add(overlay);
+            _hiddenGroups.remove(fileName);
+          });
+          addedOverlay = true;
+        }
+      } catch (e) {
+        debugPrint('Lỗi render GeoPDF sang ảnh phủ: $e');
+      }
+
+      // 2. Trích xuất thêm bảng tọa độ nếu có trong PDF, dùng đúng hệ tọa độ WKT của GeoPDF
+      final crs = geoMeta.crsInfo;
+      final points = await Vn2000TableParser.extractCoordinatesFromPdf(
+        filePath,
+        centralMeridian: crs?.centralMeridian ?? 108.5,
+        is3DegreeZone: crs?.is3DegreeZone ?? true,
+      );
+
+      if (points.length >= 3) {
+        // Kiểm tra các đỉnh có nằm gần vùng GeoPDF không để tránh vẽ sai hệ tọa độ
+        final inBounds = points.any((p) =>
+            p.latitude >= geoMeta.south - 0.1 &&
+            p.latitude <= geoMeta.north + 0.1 &&
+            p.longitude >= geoMeta.west - 0.1 &&
+            p.longitude <= geoMeta.east + 0.1);
+
+        if (inBounds) {
+          final newPlot = Vn2000TableParser.createPlotFromVn2000Points(
+            name: fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), ''),
+            points: points,
+            tieuKhu: crs?.name ?? 'GeoPDF',
+            groupName: fileName,
+          );
+          setState(() {
+            _plots.add(newPlot);
+            _hiddenGroups.remove(fileName);
+            _invalidatePlotCache();
+          });
+          addedPlot = true;
+        }
+      }
+
+      if (addedOverlay || addedPlot) {
+        _savePersistentData();
+        _mapController.move(geoMeta.center, 13.5);
+        final crsLabel = crs != null ? ' [${crs.name}]' : '';
+        final detail = addedOverlay && addedPlot
+            ? 'lớp ảnh GeoPDF + ${points.length} đỉnh ranh giới'
+            : (addedOverlay ? 'lớp ảnh GeoPDF' : '${points.length} đỉnh ranh giới');
+        _showToast('Đã nạp $detail$crsLabel từ "$fileName" khớp lên bản đồ!');
+        return;
+      }
+    }
+
+    // 3. Nếu là PDF thường (không có GeoPDF metadata): Quét bảng tọa độ VN-2000
     double detectedMeridian = 108.5;
-    if (fileName.toLowerCase().contains('dong nai')) {
-      detectedMeridian = 107.75;
-    } else if (fileName.toLowerCase().contains('lam dong')) {
+    if (fileName.toLowerCase().contains('dong nai') || fileName.toLowerCase().contains('lam dong')) {
       detectedMeridian = 107.75;
     }
 
-    final points = await Vn2000TableParser.extractCoordinatesFromPdf(filePath, centralMeridian: detectedMeridian);
+    final points = await Vn2000TableParser.extractCoordinatesFromPdf(
+      filePath,
+      centralMeridian: detectedMeridian,
+      is3DegreeZone: true,
+    );
 
     if (points.length >= 3) {
-      // Tìm thấy bảng tọa độ trong PDF!
       final newPlot = Vn2000TableParser.createPlotFromVn2000Points(
-        name: fileName.replaceAll('.pdf', ''),
+        name: fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), ''),
         points: points,
         tieuKhu: 'Bản đồ PDF',
         groupName: fileName,
@@ -1842,6 +1953,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       setState(() {
         _plots.add(newPlot);
         _hiddenGroups.remove(fileName);
+        _invalidatePlotCache();
       });
       _savePersistentData();
 
@@ -1849,7 +1961,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _showToast('Đã trích xuất và vẽ thành công ${points.length} đỉnh từ file PDF lên bản đồ!');
       _showPlotDetailSheet(newPlot);
     } else {
-      // PDF dạng ảnh scan, hỏi người dùng xem bản PDF hoặc nhập tay tọa độ
+      // PDF dạng ảnh scan không có GeoPDF metadata, hỏi người dùng xem bản PDF hoặc nhập tay tọa độ
       if (!mounted) return;
       showDialog(
         context: context,
@@ -1857,10 +1969,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           return AlertDialog(
             title: Text(fileName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             content: const Text(
-              'File PDF này là bản vẽ scan hình ảnh (không chứa văn bản số hóa để tự trích xuất).\n\n'
+              'File PDF này chưa có dữ liệu tọa độ GeoPDF hoặc bảng tọa độ số hóa.\n\n'
               'Bạn có thể:\n'
               '1. Mở xem trực tiếp bản vẽ PDF.\n'
-              '2. Hoặc dùng chức năng "Dán bảng tọa độ VN-2000" để nhập các đỉnh (1..34) vẽ lên bản đồ vệ tinh.',
+              '2. Hoặc dùng chức năng "Dán bảng tọa độ VN-2000" để nhập các đỉnh vẽ lên bản đồ vệ tinh.',
               style: TextStyle(fontSize: 13),
             ),
             actions: [
