@@ -1840,10 +1840,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final geoMeta = await GeoPdfParser.parseFile(filePath);
 
     if (geoMeta.isGeoPdf) {
-      bool addedOverlay = false;
-      bool addedPlot = false;
-
       // 1. Render trang GeoPDF sang ảnh PNG độ phân giải cao (crop đúng Viewport BBox)
+      // Chỉ hiển thị duy nhất lớp ảnh GeoPDF gốc, không vẽ thêm đa giác phủ đè lên
       try {
         final docsDir = await getApplicationDocumentsDirectory();
         final outDir = Directory('${docsDir.path}/raster_overlays');
@@ -1880,53 +1878,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             _rasterOverlays.add(overlay);
             _hiddenGroups.remove(fileName);
           });
-          addedOverlay = true;
+          _savePersistentData();
+          _mapController.move(geoMeta.center, 13.5);
+          final crsLabel = geoMeta.crsInfo != null ? ' [${geoMeta.crsInfo!.name}]' : '';
+          _showToast('Đã nạp ảnh GeoPDF$crsLabel từ "$fileName" khớp lên bản đồ!');
+          return;
         }
       } catch (e) {
         debugPrint('Lỗi render GeoPDF sang ảnh phủ: $e');
-      }
-
-      // 2. Trích xuất thêm bảng tọa độ nếu có trong PDF, dùng đúng hệ tọa độ WKT của GeoPDF
-      final crs = geoMeta.crsInfo;
-      final points = await Vn2000TableParser.extractCoordinatesFromPdf(
-        filePath,
-        centralMeridian: crs?.centralMeridian ?? 108.5,
-        is3DegreeZone: crs?.is3DegreeZone ?? true,
-      );
-
-      if (points.length >= 3) {
-        // Kiểm tra các đỉnh có nằm gần vùng GeoPDF không để tránh vẽ sai hệ tọa độ
-        final inBounds = points.any((p) =>
-            p.latitude >= geoMeta.south - 0.1 &&
-            p.latitude <= geoMeta.north + 0.1 &&
-            p.longitude >= geoMeta.west - 0.1 &&
-            p.longitude <= geoMeta.east + 0.1);
-
-        if (inBounds) {
-          final newPlot = Vn2000TableParser.createPlotFromVn2000Points(
-            name: fileName.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), ''),
-            points: points,
-            tieuKhu: crs?.name ?? 'GeoPDF',
-            groupName: fileName,
-          );
-          setState(() {
-            _plots.add(newPlot);
-            _hiddenGroups.remove(fileName);
-            _invalidatePlotCache();
-          });
-          addedPlot = true;
-        }
-      }
-
-      if (addedOverlay || addedPlot) {
-        _savePersistentData();
-        _mapController.move(geoMeta.center, 13.5);
-        final crsLabel = crs != null ? ' [${crs.name}]' : '';
-        final detail = addedOverlay && addedPlot
-            ? 'lớp ảnh GeoPDF + ${points.length} đỉnh ranh giới'
-            : (addedOverlay ? 'lớp ảnh GeoPDF' : '${points.length} đỉnh ranh giới');
-        _showToast('Đã nạp $detail$crsLabel từ "$fileName" khớp lên bản đồ!');
-        return;
       }
     }
 
