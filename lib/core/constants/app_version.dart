@@ -1,5 +1,5 @@
 class AppVersion {
-  static const int versionCode = 22;
+  static const int versionCode = 23;
   static const String versionName = "V1.$versionCode";
   static const String appName = "DNKC GIS";
   static const String developer = "Lê Minh";

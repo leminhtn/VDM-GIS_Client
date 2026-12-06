@@ -34,6 +34,7 @@ import 'login_screen.dart';
 import 'pdf_viewer_screen.dart';
 import '../../services/security/device_license_manager.dart';
 import '../../services/map/persistent_offline_tile_provider.dart';
+import '../../services/map/road_routing_service.dart';
 import '../../services/cloud/app_update_service.dart';
 
 enum MapBaseLayer { googleHybrid, googleSatellite, esriSatellite, esriClarity, openTopo, openStreetMap }
@@ -175,6 +176,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   // Dẫn đường thực địa tới mục tiêu tìm kiếm
   LatLng? _navigationTarget;
   String? _navigationTargetLabel;
+  List<LatLng> _navigationRoutePoints = [];
+  bool _isLoadingRoute = false;
+  bool _isRoadRoute = false;
+  double? _navigationDurationSeconds;
+  DateTime? _lastRouteFetchTime;
 
   LatLng _pickExactPlotTarget(List<ForestPlot> plotGroup) {
     if (plotGroup.isEmpty) return const LatLng(11.3420, 107.0390);
@@ -198,6 +204,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     setState(() {
       _navigationTarget = target;
       _navigationTargetLabel = label;
+      _navigationRoutePoints = [];
+      _isRoadRoute = false;
+      _navigationDurationSeconds = null;
+      _lastRouteFetchTime = null;
     });
     if (_currentGpsPosition == null) {
       _requestAndGetRealLocation();
@@ -214,16 +224,70 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           maxZoom: 17.5,
         ),
       );
+      _fetchRoadRoute(_currentGpsPosition!, target, fitBounds: true);
     } else {
       _mapController.move(target, 16.5);
     }
-    _showToast('Bắt đầu dẫn đường tới "$label"');
+    _showToast('Đang tìm đường đi tới "$label"...');
+  }
+
+  Future<void> _fetchRoadRoute(LatLng origin, LatLng target, {bool fitBounds = false}) async {
+    if (_isLoadingRoute) return;
+    setState(() {
+      _isLoadingRoute = true;
+      _lastRouteFetchTime = DateTime.now();
+    });
+
+    final result = await RoadRoutingService.fetchRoute(origin, target);
+    if (!mounted || _navigationTarget != target) return;
+
+    setState(() {
+      _isLoadingRoute = false;
+      _navigationRoutePoints = result.points;
+      _isRoadRoute = result.isRoadRoute;
+      _navigationDurationSeconds = result.durationSeconds > 0 ? result.durationSeconds : null;
+    });
+
+    if (fitBounds && result.points.length >= 2) {
+      final bounds = LatLngBounds.fromPoints(result.points);
+      _mapController.fitCamera(
+        CameraFit.bounds(
+          bounds: bounds,
+          padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 120),
+          maxZoom: 17.5,
+        ),
+      );
+    }
+  }
+
+  void _updateNavigationRouteIfNeeded(LatLng currentPos) {
+    final target = _navigationTarget;
+    if (target == null || _isLoadingRoute) return;
+
+    if (_navigationRoutePoints.length < 2) {
+      _fetchRoadRoute(currentPos, target, fitBounds: true);
+      return;
+    }
+
+    if (_isRoadRoute) {
+      final distOffRoute = RoadRoutingService.minDistanceToRouteMeters(currentPos, _navigationRoutePoints);
+      final now = DateTime.now();
+      final elapsed = _lastRouteFetchTime == null ? 999 : now.difference(_lastRouteFetchTime!).inSeconds;
+      if (distOffRoute > 120.0 && elapsed >= 15) {
+        _fetchRoadRoute(currentPos, target);
+      }
+    }
   }
 
   void _stopNavigation() {
     setState(() {
       _navigationTarget = null;
       _navigationTargetLabel = null;
+      _navigationRoutePoints = [];
+      _isLoadingRoute = false;
+      _isRoadRoute = false;
+      _navigationDurationSeconds = null;
+      _lastRouteFetchTime = null;
     });
     _showToast('Đã tắt dẫn đường');
   }
@@ -1114,6 +1178,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
       // Kiểm tra chuông báo thức / nhắc nhở điểm nóng thực địa
       _checkPoiAlarms(pos);
+      _updateNavigationRouteIfNeeded(latLng);
     }
   }
 
@@ -2814,7 +2879,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final noteCtrl = TextEditingController(text: initialNote);
     LatLng targetPos = selectedPos;
     bool useGpsPos = !fromMapPick && _currentGpsPosition != null;
-    bool alsoPinToMap = true;
+    bool alsoPinToMap = false;
     bool isSaving = false;
 
     showDialog(
@@ -4910,14 +4975,18 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                   PolylineLayer(
                     polylines: [
                       Polyline(
-                        points: [_currentGpsPosition!, _navigationTarget!],
-                        color: Colors.black54,
-                        strokeWidth: 6.5,
+                        points: _navigationRoutePoints.length >= 2
+                            ? _navigationRoutePoints
+                            : [_currentGpsPosition!, _navigationTarget!],
+                        color: _isRoadRoute ? const Color(0xFF0D47A1) : Colors.black54,
+                        strokeWidth: _isRoadRoute ? 7.5 : 6.5,
                       ),
                       Polyline(
-                        points: [_currentGpsPosition!, _navigationTarget!],
-                        color: const Color(0xFF00E5FF),
-                        strokeWidth: 3.5,
+                        points: _navigationRoutePoints.length >= 2
+                            ? _navigationRoutePoints
+                            : [_currentGpsPosition!, _navigationTarget!],
+                        color: _isRoadRoute ? const Color(0xFF42A5F5) : const Color(0xFF00E5FF),
+                        strokeWidth: _isRoadRoute ? 4.5 : 3.5,
                       ),
                     ],
                   ),
@@ -5176,20 +5245,38 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 child: Builder(
                   builder: (context) {
                     final hasGps = _currentGpsPosition != null;
-                    final distMeters = hasGps
+                    final directMeters = hasGps
                         ? const Distance().as(LengthUnit.Meter, _currentGpsPosition!, _navigationTarget!)
                         : null;
+                    final routeMeters = (hasGps && _isRoadRoute && _navigationRoutePoints.length >= 2)
+                        ? RoadRoutingService.remainingDistanceAlongRouteMeters(
+                            _currentGpsPosition!,
+                            _navigationRoutePoints,
+                          )
+                        : directMeters;
                     final bearingDeg = hasGps
                         ? _calculateBearingDeg(_currentGpsPosition!, _navigationTarget!)
                         : 0.0;
-                    final arrived = distMeters != null && distMeters <= 20.0;
-                    final distText = distMeters == null
+                    final arrived = directMeters != null && directMeters <= 20.0;
+                    final durationStr = _navigationDurationSeconds != null
+                        ? RoadRouteResult.formatDuration(_navigationDurationSeconds!)
+                        : '';
+                    final distText = routeMeters == null
                         ? 'Đang lấy vị trí GPS...'
                         : (arrived
                             ? 'Đã đến mục tiêu!'
-                            : (distMeters >= 1000
-                                ? '${(distMeters / 1000.0).toStringAsFixed(2)} km'
-                                : '${distMeters.round()} m'));
+                            : RoadRouteResult.formatDistance(routeMeters));
+                    final subText = !hasGps
+                        ? 'Đang lấy vị trí GPS...'
+                        : arrived
+                            ? 'Đã đến mục tiêu!'
+                            : _isLoadingRoute && !_isRoadRoute
+                                ? 'Đang tìm tuyến đường bộ...'
+                                : _isRoadRoute
+                                    ? (durationStr.isNotEmpty
+                                        ? '$distText • ~$durationStr (Theo đường bộ)'
+                                        : '$distText (Theo đường bộ)')
+                                    : '$distText • Đường chim bay (${_bearingToDirectionName(bearingDeg)} ${bearingDeg.round()}°)';
 
                     return Material(
                       elevation: 8,
@@ -5229,9 +5316,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    hasGps && !arrived
-                                        ? '$distText • Hướng ${_bearingToDirectionName(bearingDeg)} (${bearingDeg.round()}°)'
-                                        : distText,
+                                    subText,
                                     style: TextStyle(
                                       color: arrived ? const Color(0xFF69F0AE) : const Color(0xFF80D8FF),
                                       fontSize: 11.5,
@@ -6903,8 +6988,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               : (MediaQuery.of(ctx).padding.bottom > 0 ? MediaQuery.of(ctx).padding.bottom : 48.0);
           final safeBottom = bottomInset + 24.0;
 
-          // Tổng hợp tất cả các nhóm từ cả _plots và _poiList theo thứ tự lớp đã lưu
-          final List<String> allGroupNames = _getCurrentGroupOrder();
+          // Tổng hợp tất cả các nhóm từ cả _plots và _poiList theo thứ tự lớp đã lưu (loại bỏ nhóm Ảnh chụp thực địa)
+          final List<String> allGroupNames = _getCurrentGroupOrder()
+              .where((g) => g != 'Ảnh chụp thực địa')
+              .toList();
 
           return Container(
             decoration: const BoxDecoration(
