@@ -56,17 +56,24 @@ class AppUpdateService {
       'https://vdm-gis-default-rtdb.asia-southeast1.firebasedatabase.app';
 
   /// Cài đặt file APK trực tiếp thông qua Package Installer của Android
-  static Future<bool> installApk(String filePath) async {
+  /// Trả về: 'OK', 'NEED_PERMISSION', hoặc 'ERROR'
+  static Future<String> installApkWithStatus(String filePath) async {
     try {
       if (Platform.isAndroid) {
         final res = await _installerChannel.invokeMethod('installApk', {'filePath': filePath});
-        return res == true;
+        if (res == 'OK' || res == true) return 'OK';
+        if (res == 'NEED_PERMISSION') return 'NEED_PERMISSION';
       }
-      return false;
+      return 'ERROR';
     } catch (e) {
       debugPrint('Lỗi gọi trình cài đặt APK: $e');
-      return false;
+      return 'ERROR';
     }
+  }
+
+  /// Cài đặt file APK trực tiếp thông qua Package Installer của Android
+  static Future<bool> installApk(String filePath) async {
+    return (await installApkWithStatus(filePath)) == 'OK';
   }
 
   /// Lấy thông tin bản cập nhật mới nhất từ Firebase
@@ -146,6 +153,7 @@ class AppUpdateService {
         String statusText = '';
         int totalBytes = 0;
         int receivedBytes = 0;
+        String? downloadedApkPath;
 
         return StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
@@ -233,16 +241,34 @@ class AppUpdateService {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          statusText,
-                          style: const TextStyle(fontSize: 11, color: Colors.black54),
+                        Expanded(
+                          child: Text(
+                            statusText,
+                            style: const TextStyle(fontSize: 11, color: Colors.black54),
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
                           '${(downloadProgress * 100).toStringAsFixed(0)}%',
                           style: const TextStyle(
                               fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF1B5E20)),
                         ),
                       ],
+                    ),
+                  ] else if (statusText.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Text(
+                        statusText,
+                        style: const TextStyle(fontSize: 11.5, color: Colors.black87),
+                      ),
                     ),
                   ],
                 ],
@@ -261,33 +287,59 @@ class AppUpdateService {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     ),
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('Cập nhật ngay', style: TextStyle(fontWeight: FontWeight.bold)),
+                    icon: Icon(downloadedApkPath != null ? Icons.install_mobile_rounded : Icons.download_rounded, size: 18),
+                    label: Text(
+                      downloadedApkPath != null ? 'Cài đặt lại' : 'Cập nhật ngay',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     onPressed: () async {
+                      if (downloadedApkPath != null && await File(downloadedApkPath!).exists()) {
+                        final installStatus = await installApkWithStatus(downloadedApkPath!);
+                        if (installStatus == 'OK') {
+                          if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                          return;
+                        }
+                        if (installStatus == 'NEED_PERMISSION') {
+                          setDialogState(() {
+                            statusText = 'Vui lòng cấp quyền "Cài đặt ứng dụng không xác định" rồi bấm "Cài đặt lại".';
+                          });
+                          return;
+                        }
+                      }
+
                       if (info.apkUrl.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Không tìm thấy liên kết tải bản cập nhật!'),
-                            backgroundColor: Colors.redAccent,
-                          ),
-                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Không tìm thấy liên kết tải bản cập nhật!'),
+                              backgroundColor: Colors.redAccent,
+                            ),
+                          );
+                        }
                         return;
                       }
 
                       setDialogState(() {
                         isDownloading = true;
-                        statusText = 'Đang bắt đầu tải gói cài đặt...';
+                        downloadProgress = 0.0;
+                        statusText = 'Đang kết nối máy chủ tải bản cập nhật...';
                       });
 
+                      final client = http.Client();
+                      IOSink? sink;
                       try {
                         final tempDir = await getTemporaryDirectory();
                         final filePath = '${tempDir.path}/DNKC_GIS_update_${info.versionCode}.apk';
+                        final tmpFile = File('$filePath.tmp');
                         final file = File(filePath);
+                        if (await tmpFile.exists()) {
+                          await tmpFile.delete();
+                        }
 
-                        final client = http.Client();
                         final request = http.Request('GET', Uri.parse(info.apkUrl));
                         request.headers['User-Agent'] = 'Mozilla/5.0 (Linux; Android; DNKC_GIS)';
-                        final response = await client.send(request);
+                        request.followRedirects = true;
+                        final response = await client.send(request).timeout(const Duration(seconds: 30));
 
                         if (response.statusCode != 200) {
                           throw 'Lỗi tải tệp: HTTP ${response.statusCode}';
@@ -295,49 +347,84 @@ class AppUpdateService {
 
                         totalBytes = response.contentLength ?? 0;
                         receivedBytes = 0;
-                        final sink = file.openWrite();
+                        int lastUiUpdateBytes = 0;
+                        sink = tmpFile.openWrite();
 
-                        await for (var chunk in response.stream) {
+                        await for (final chunk in response.stream) {
                           sink.add(chunk);
                           receivedBytes += chunk.length;
-                          if (totalBytes > 0) {
-                            setDialogState(() {
-                              downloadProgress = receivedBytes / totalBytes;
-                              final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
-                              final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
-                              statusText = 'Đang tải: $mbReceived MB / $mbTotal MB';
-                            });
+                          if (receivedBytes - lastUiUpdateBytes >= 200 * 1024 ||
+                              (totalBytes > 0 && receivedBytes >= totalBytes)) {
+                            lastUiUpdateBytes = receivedBytes;
+                            final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+                            if (dialogCtx.mounted) {
+                              setDialogState(() {
+                                if (totalBytes > 0) {
+                                  downloadProgress = (receivedBytes / totalBytes).clamp(0.0, 1.0);
+                                  final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
+                                  statusText = 'Đang tải: $mbReceived MB / $mbTotal MB';
+                                } else {
+                                  statusText = 'Đang tải: $mbReceived MB...';
+                                }
+                              });
+                            }
                           }
                         }
 
                         await sink.flush();
                         await sink.close();
-                        client.close();
+                        sink = null;
 
-                        setDialogState(() {
-                          statusText = 'Tải xong! Đang mở trình cài đặt...';
-                          downloadProgress = 1.0;
-                        });
+                        if (receivedBytes <= 0 || (totalBytes > 0 && receivedBytes < totalBytes)) {
+                          throw 'Tệp tải về chưa hoàn tất ($receivedBytes / $totalBytes bytes)';
+                        }
+
+                        if (await file.exists()) {
+                          await file.delete();
+                        }
+                        await tmpFile.rename(filePath);
+                        downloadedApkPath = filePath;
+
+                        if (dialogCtx.mounted) {
+                          setDialogState(() {
+                            statusText = 'Tải xong! Đang mở trình cài đặt...';
+                            downloadProgress = 1.0;
+                          });
+                        }
 
                         // Gọi Intent cài đặt trực tiếp
-                        final ok = await installApk(file.path);
+                        final installStatus = await installApkWithStatus(filePath);
+                        if (installStatus == 'NEED_PERMISSION') {
+                          if (dialogCtx.mounted) {
+                            setDialogState(() {
+                              isDownloading = false;
+                              statusText = 'Vui lòng cấp quyền "Cài đặt ứng dụng không xác định" rồi bấm "Cài đặt lại".';
+                            });
+                          }
+                          return;
+                        }
+
                         if (dialogCtx.mounted) {
                           Navigator.pop(dialogCtx);
                         }
-                        if (!ok && context.mounted) {
+                        if (installStatus != 'OK' && context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Đã tải APK về: ${file.path}. Vui lòng mở tệp để cài đặt.'),
+                              content: Text('Đã tải APK về: $filePath. Vui lòng mở tệp để cài đặt.'),
                               backgroundColor: Colors.green,
                               duration: const Duration(seconds: 5),
                             ),
                           );
                         }
                       } catch (e) {
-                        setDialogState(() {
-                          isDownloading = false;
-                        });
+                        if (sink != null) {
+                          await sink.close();
+                        }
                         if (dialogCtx.mounted) {
+                          setDialogState(() {
+                            isDownloading = false;
+                            statusText = 'Tải thất bại: $e';
+                          });
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text('Lỗi tải bản cập nhật: $e'),
@@ -345,6 +432,8 @@ class AppUpdateService {
                             ),
                           );
                         }
+                      } finally {
+                        client.close();
                       }
                     },
                   ),

@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -51,17 +52,31 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
 
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            !packageManager.canRequestPackageInstalls()
+                        ) {
+                            val settingsIntent = Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(settingsIntent)
+                            result.success("NEED_PERMISSION")
+                            return@setMethodCallHandler
+                        }
+
                         val intent = Intent(Intent.ACTION_VIEW).apply {
                             val apkUri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
+                                this@MainActivity,
+                                "${packageName}.fileprovider",
                                 file
                             )
                             setDataAndType(apkUri, "application/vnd.android.package-archive")
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        context.startActivity(intent)
-                        result.success(true)
+                        startActivity(intent)
+                        result.success("OK")
                     } catch (e: Exception) {
                         result.error("INSTALL_ERROR", e.localizedMessage, null)
                     }

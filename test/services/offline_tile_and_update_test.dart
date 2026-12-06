@@ -52,6 +52,10 @@ void main() {
     test('currentVersionCode và currentVersionName hợp lệ', () {
       expect(AppUpdateService.currentVersionCode, greaterThanOrEqualTo(1));
       expect(AppUpdateService.currentVersionName.isNotEmpty, isTrue);
+      expect(
+        AppUpdateService.currentVersionName,
+        'V1.${AppUpdateService.currentVersionCode}',
+      );
     });
   });
 }
