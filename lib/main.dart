@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'models/user_profile.dart';
-import 'screens/login_screen.dart';
-import 'screens/map_screen.dart';
-import 'services/user_session_tracker.dart';
+import 'domain/models/user_profile.dart';
+import 'presentation/screens/login_screen.dart';
+import 'presentation/screens/map_screen.dart';
+import 'services/security/user_session_tracker.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
-import '../models/forest_plot.dart';
+import '../domain/models/forest_plot.dart';
 
 class SampleForestData {
   static List<ForestPlot> getPlots() {

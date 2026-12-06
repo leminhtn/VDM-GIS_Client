@@ -1,13 +1,22 @@
 package com.forestgis.vn.forest_gis
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
+import android.media.ExifInterface
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
@@ -179,6 +188,200 @@ class MainActivity : FlutterActivity() {
                     pendingCameraResult = null
                     pendingPhotoFile = null
                     result.error("CAMERA_ERROR", e.localizedMessage ?: "Không thể mở máy ảnh", null)
+                }
+            } else if (call.method == "stampAndSavePhoto") {
+                val sourcePath = call.argument<String>("sourcePath")
+                val lines = call.argument<List<String>>("lines") ?: emptyList()
+                val fileName = call.argument<String>("fileName") ?: "DNKC_${System.currentTimeMillis()}.jpg"
+                val internalOutPath = call.argument<String>("internalOutPath")
+
+                if (sourcePath == null) {
+                    result.error("INVALID_ARGS", "Thiếu đường dẫn ảnh gốc", null)
+                    return@setMethodCallHandler
+                }
+
+                pdfExecutor.execute {
+                    try {
+                        val srcFile = File(sourcePath)
+                        if (!srcFile.exists()) {
+                            runOnUiThread { result.error("FILE_NOT_FOUND", "Không tìm thấy ảnh vừa chụp", null) }
+                            return@execute
+                        }
+
+                        var bitmap = BitmapFactory.decodeFile(srcFile.absolutePath)
+                            ?: throw Exception("Không đọc được dữ liệu ảnh")
+
+                        // Xoay ảnh đúng chiều theo EXIF
+                        val exif = ExifInterface(srcFile.absolutePath)
+                        val orientation = exif.getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL
+                        )
+                        val angle = when (orientation) {
+                            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                            else -> 0f
+                        }
+                        if (angle != 0f) {
+                            val matrix = Matrix().apply { postRotate(angle) }
+                            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                            if (rotated !== bitmap) {
+                                bitmap.recycle()
+                                bitmap = rotated
+                            }
+                        }
+
+                        val mutable = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+                        if (mutable !== bitmap) {
+                            bitmap.recycle()
+                        }
+
+                        try {
+                            val canvas = Canvas(mutable)
+                            val w = mutable.width.toFloat()
+                            val h = mutable.height.toFloat()
+
+                            if (lines.isNotEmpty()) {
+                                val fontSize = max(24f, w * 0.025f)
+                                val padH = fontSize * 0.9f
+                                val padV = fontSize * 0.7f
+                                val lineHeight = fontSize * 1.38f
+
+                                val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = Color.WHITE
+                                    textSize = fontSize
+                                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                                    setShadowLayer(3f, 1.5f, 1.5f, Color.BLACK)
+                                }
+
+                                // Tự động xuống dòng nếu dòng quá dài so với chiều rộng ảnh
+                                val maxTextWidth = w - padH * 3.0f
+                                val wrappedLines = mutableListOf<String>()
+                                for (rawLine in lines) {
+                                    if (textPaint.measureText(rawLine) <= maxTextWidth) {
+                                        wrappedLines.add(rawLine)
+                                    } else {
+                                        val words = rawLine.split(" ")
+                                        var current = ""
+                                        for (word in words) {
+                                            val test = if (current.isEmpty()) word else "$current $word"
+                                            if (textPaint.measureText(test) <= maxTextWidth) {
+                                                current = test
+                                            } else {
+                                                if (current.isNotEmpty()) wrappedLines.add(current)
+                                                current = word
+                                            }
+                                        }
+                                        if (current.isNotEmpty()) wrappedLines.add(current)
+                                    }
+                                }
+
+                                val boxHeight = padV * 2 + wrappedLines.size * lineHeight
+                                val margin = max(16f, w * 0.02f)
+                                val rect = RectF(
+                                    margin,
+                                    max(margin, h - boxHeight - margin),
+                                    w - margin,
+                                    h - margin
+                                )
+
+                                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = Color.argb(180, 12, 24, 16)
+                                }
+                                canvas.drawRoundRect(rect, fontSize * 0.6f, fontSize * 0.6f, bgPaint)
+
+                                val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = Color.rgb(76, 175, 80)
+                                }
+                                canvas.drawRoundRect(
+                                    RectF(rect.left, rect.top, rect.left + fontSize * 0.28f, rect.bottom),
+                                    fontSize * 0.14f,
+                                    fontSize * 0.14f,
+                                    accentPaint
+                                )
+
+                                var y = rect.top + padV + fontSize
+                                for ((idx, line) in wrappedLines.withIndex()) {
+                                    textPaint.color = when {
+                                        idx == 0 -> Color.rgb(129, 199, 132)
+                                        line.startsWith("WGS 84") -> Color.rgb(128, 216, 255)
+                                        line.startsWith("Tên Lô") -> Color.rgb(255, 235, 59)
+                                        else -> Color.WHITE
+                                    }
+                                    canvas.drawText(line, rect.left + padH + fontSize * 0.35f, y, textPaint)
+                                    y += lineHeight
+                                }
+                            }
+
+                            // 1. Lưu bản nội bộ nếu có đường dẫn
+                            var savedInternalPath = ""
+                            if (internalOutPath != null && internalOutPath.isNotEmpty()) {
+                                val outFile = File(internalOutPath)
+                                outFile.parentFile?.mkdirs()
+                                FileOutputStream(outFile).use { fos ->
+                                    mutable.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                                }
+                                savedInternalPath = outFile.absolutePath
+                            }
+
+                            // 2. Lưu trực tiếp vào bộ nhớ điện thoại (Pictures/DNKC_GIS)
+                            var gallerySaved = false
+                            try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    val cv = ContentValues().apply {
+                                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/DNKC_GIS")
+                                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                                    }
+                                    val resolver = applicationContext.contentResolver
+                                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                                    if (uri != null) {
+                                        resolver.openOutputStream(uri)?.use { os ->
+                                            mutable.compress(Bitmap.CompressFormat.JPEG, 92, os)
+                                        }
+                                        cv.clear()
+                                        cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+                                        resolver.update(uri, cv, null, null)
+                                        gallerySaved = true
+                                    }
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                                    val appDir = File(picturesDir, "DNKC_GIS")
+                                    appDir.mkdirs()
+                                    val galleryFile = File(appDir, fileName)
+                                    FileOutputStream(galleryFile).use { fos ->
+                                        mutable.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                                    }
+                                    MediaScannerConnection.scanFile(
+                                        applicationContext,
+                                        arrayOf(galleryFile.absolutePath),
+                                        arrayOf("image/jpeg"),
+                                        null
+                                    )
+                                    gallerySaved = true
+                                }
+                            } catch (_: Exception) {}
+
+                            runOnUiThread {
+                                result.success(
+                                    mapOf(
+                                        "internalPath" to savedInternalPath,
+                                        "gallerySaved" to gallerySaved,
+                                        "displayPath" to "Pictures/DNKC_GIS/$fileName"
+                                    )
+                                )
+                            }
+                        } finally {
+                            mutable.recycle()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            result.error("STAMP_ERROR", e.localizedMessage ?: "Lỗi xử lý ảnh", null)
+                        }
+                    }
                 }
             } else {
                 result.notImplemented()
